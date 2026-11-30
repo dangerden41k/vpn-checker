@@ -1,9 +1,10 @@
 #profile-title: DangerVPN БС 🤍
-#announce: base64:4pm777iPIERhbmdlclZQTiDQkdChIMK3INCQ0LLRgtC+0L7QsdC90L7QstC70LXQvdC40LUg0LrQsNC20LTRi9C1IDMg0YfQsNGB0LAgwrcg0J/QvtGB0LvQtdC00L3Rj9GPINC/0YDQvtCy0LXRgNC60LA6IDMwLjExIDAzOjMzINCc0KHQmg==
+#announce: base64:4pm777iPIERhbmdlclZQTiDQkdChIMK3INCQ0LLRgtC+0L7QsdC90L7QstC70LXQvdC40LUg0LrQsNC20LTRi9C1IDMg0YfQsNGB0LAgwrcg0J/QvtGB0LvQtdC00L3Rj9GPINC/0YDQvtCy0LXRgNC60LA6IDMwLjExIDA2OjQyINCc0KHQmg==
 #profile-update-interval: 3
 vless://c10f1664-7c10-4da9-b4bd-93709829fc52@b005aet.us13.h1clayd.click:443?type=raw&security=reality&fp=firefox&sni=b005aet.us13.h1clayd.click&pbk=pwJIjeAFZfGbwK8y0swcB3i9Zr8q01Rkx_6kX_-YLQU&sid=b362b8261b8be88f&spx=%2F#🇩🇪 Германия — Франкфурт
 vless://e894c08a-fecc-46f5-bf03-c95d0274c79d@e293c7t.us3.h1clayd.click:443?type=raw&security=reality&flow=xtls-rprx-vision&fp=firefox&pbk=cEapNjAtrnPz_dCSziCJVvXJf2Mq_FtY5UabpQFmI0w&sid=449f801b009f33f4&sni=e293c7t.us3.h1clayd.click#🇩🇪 Германия — Франкфурт 2
 hysteria2://5fae7807-ade8-487e-94b5-7e4030c26b0f@94.249.225.71:443?sni=nl2.nuvoryxdata.com&alpn=h3&insecure=0#🇳🇱 Нидерланды — Амстердам
+vless://68eb9113-416b-4ac9-8b10-4de023aec876@yellow-4hmq5ehr3ievlnabv8l2.concept7.ru:443?security=reality&encryption=none&pbk=KEZ93Y9VgoirI18wIpcfS3z8I9GiaiFe-GKqGdEPMmg&headerType=&fp=firefox&spx=%2F&type=tcp&flow=xtls-rprx-vision&sni=api-maps.yandex.ru&sid=6b86b273ff34#🇳🇱 Нидерланды — Амстердам 2
 vless://e894c08a-fecc-46f5-bf03-c95d0274c79d@ac08d6g.nl12.h1clayd.click:443?type=grpc&security=reality&sni=ac08d6g.nl12.h1clayd.click&pbk=kGlpQIMjtHkUMv1D1uTNrupwZaPphFWMthH_jdlR3SQ&sid=203d76e52ac3e4d8&fp=firefox&serviceName=08d7df2d29ab#🇳🇱 Нидерланды — Керкраде
 vless://e894c08a-fecc-46f5-bf03-c95d0274c79d@f2b773t.nl12.h1clayd.click:443?type=tcp&security=reality&flow=xtls-rprx-vision&sni=f2b773t.nl12.h1clayd.click&pbk=SB5NkiJAVAUvgtYdPgv9OyrPay4EJqxhCYZxHK8pBwQ&sid=b1174b48b937c151&fp=firefox&headerType=none#🇳🇱 Нидерланды — Керкраде 2
 vless://1497941f-cc36-4ac4-af12-dbedefa81738@api.mediatropa.cc:443?flow=xtls-rprx-vision&type=raw&security=reality&fp=firefox&sni=api.mediatropa.cc&pbk=r5WB5FnSCt4eeBC1FJMfkWHbzsMuabo0Rc6wuAhlZUs&sid=a8#🇷🇺 Россия — Lyubertsy
