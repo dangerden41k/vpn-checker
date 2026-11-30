@@ -1,7 +1,6 @@
 #profile-title: DangerVPN БС 🤍
-#announce: base64:4pm777iPIERhbmdlclZQTiDQkdChIMK3INCQ0LLRgtC+0L7QsdC90L7QstC70LXQvdC40LUg0LrQsNC20LTRi9C1IDMg0YfQsNGB0LAgwrcg0J/QvtGB0LvQtdC00L3Rj9GPINC/0YDQvtCy0LXRgNC60LA6IDMwLjExIDAwOjMxINCc0KHQmg==
+#announce: base64:4pm777iPIERhbmdlclZQTiDQkdChIMK3INCQ0LLRgtC+0L7QsdC90L7QstC70LXQvdC40LUg0LrQsNC20LTRi9C1IDMg0YfQsNGB0LAgwrcg0J/QvtGB0LvQtdC00L3Rj9GPINC/0YDQvtCy0LXRgNC60LA6IDMwLjExIDAzOjMzINCc0KHQmg==
 #profile-update-interval: 3
-vless://93fd3ba7-ccc3-4f11-bf49-5ea39331f16b@cdn-be2b66.wl10.tidalframe.net:443?security=reality&sni=cdn-3f233a.wl5.streamvale.net&fp=firefox&pbk=_vuP0Wathd0PL_V39nLPB1lJWO9tLRnTcyphw1HK1kM&spx=%2F&flow=xtls-rprx-vision&type=tcp&headerType=none&encryption=none#🇩🇪 Германия — Берлин
 vless://c10f1664-7c10-4da9-b4bd-93709829fc52@b005aet.us13.h1clayd.click:443?type=raw&security=reality&fp=firefox&sni=b005aet.us13.h1clayd.click&pbk=pwJIjeAFZfGbwK8y0swcB3i9Zr8q01Rkx_6kX_-YLQU&sid=b362b8261b8be88f&spx=%2F#🇩🇪 Германия — Франкфурт
 vless://e894c08a-fecc-46f5-bf03-c95d0274c79d@e293c7t.us3.h1clayd.click:443?type=raw&security=reality&flow=xtls-rprx-vision&fp=firefox&pbk=cEapNjAtrnPz_dCSziCJVvXJf2Mq_FtY5UabpQFmI0w&sid=449f801b009f33f4&sni=e293c7t.us3.h1clayd.click#🇩🇪 Германия — Франкфурт 2
 hysteria2://5fae7807-ade8-487e-94b5-7e4030c26b0f@94.249.225.71:443?sni=nl2.nuvoryxdata.com&alpn=h3&insecure=0#🇳🇱 Нидерланды — Амстердам
@@ -9,5 +8,3 @@ vless://e894c08a-fecc-46f5-bf03-c95d0274c79d@ac08d6g.nl12.h1clayd.click:443?type
 vless://e894c08a-fecc-46f5-bf03-c95d0274c79d@f2b773t.nl12.h1clayd.click:443?type=tcp&security=reality&flow=xtls-rprx-vision&sni=f2b773t.nl12.h1clayd.click&pbk=SB5NkiJAVAUvgtYdPgv9OyrPay4EJqxhCYZxHK8pBwQ&sid=b1174b48b937c151&fp=firefox&headerType=none#🇳🇱 Нидерланды — Керкраде 2
 vless://1497941f-cc36-4ac4-af12-dbedefa81738@api.mediatropa.cc:443?flow=xtls-rprx-vision&type=raw&security=reality&fp=firefox&sni=api.mediatropa.cc&pbk=r5WB5FnSCt4eeBC1FJMfkWHbzsMuabo0Rc6wuAhlZUs&sid=a8#🇷🇺 Россия — Lyubertsy
 vless://32161ae2-1a2d-4016-b765-0057247b366c@b2f3fet.tr2.h1clayd.click:443?type=raw&security=reality&fp=firefox&sni=b2f3fet.tr2.h1clayd.click&pbk=Vd3pjsGzKIyVcVp6wsY2L_Un1se_paWfSk_v6DQTIHE&sid=246659a22149b0bf&spx=%2F#🇷🇺 Россия — Москва
-hysteria2://6260affa-b5c5-4bf5-9968-a172032ffd5d@84.54.44.219:9447?sni=hy-chi.velo-vpn.org#🇺🇸 США — Чикаго
-hysteria2://6345ee32-7b62-4584-902d-07cfe588a02e@213.165.32.210:8443?sni=se-213-165-32-210.sslip.io#🇸🇪 Швеция — Стокгольм
