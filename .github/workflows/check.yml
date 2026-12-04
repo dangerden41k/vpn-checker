@@ -118,7 +118,7 @@ jobs:
       # следующий. Даже если проверка упала — цепочка продолжается, следующий
       # прогон повторит попытку. Умирает только если Actions выключат целиком.
       - name: Продолжение цепочки
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always() && !cancelled() && github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
