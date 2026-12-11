@@ -1,0 +1,9 @@
+sources.txt
+bin/
+__pycache__/
+*.pyc
+tunpass_uris.txt
+tunpass_uris_full.txt
+state.json
+dropped.txt
+report.txt
