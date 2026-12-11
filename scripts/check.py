@@ -1145,14 +1145,14 @@ def deep_test(srv, binary, engine, pool, budget, debug, dbg_counter):
 # ----------------------------------------------------------------------------- статистика / README
 
 def render_stats(stats):
-    # В публичном README — только «воронка» серверов и расклад по
-    # протоколам/странам. Сведений об источниках (какие скачались, какие
-    # дали серверы) и списков непрошедших серверов здесь нет: они видны
-    # только владельцу — в логах Actions (по номерам, без URL) и в
-    # служебной ветке data-cache.
+    # Публичный README: воронка серверов, расклад по протоколам/странам,
+    # отчёт по источникам (с именами, без URL) и счётчики отбраковки.
     lines = [STATS_START, "## 📊 Статистика последней проверки", "",
              f"**Время проверки:** {stats['time']} UTC", "",
              "| Метрика | Значение |", "| --- | --- |",
+             f"| Источников скачано | {stats.get('src_ok', 0)}/"
+             f"{stats.get('src_total', 0)} |",
+             f"| Ссылок получено | {stats.get('links', 0)} |",
              f"| Уникальных серверов | {stats['unique']} |",
              f"| Порт открыт (этап 1) | {stats['port_ok']} |",
              f"| Прошли реальный тест (этап 2) | {stats['deep_ok']} |",
@@ -1183,7 +1183,25 @@ def render_stats(stats):
         for c, n in sorted(stats["countries"].items(), key=lambda x: -x[1]):
             lines.append(f"| {c} | {n} |")
         lines.append("")
-    lines += ["Значок ✨ у имени сервера — YouTube через него работает "
+    names = stats.get("src_names") or []
+    if names:
+        lines += ["### По источникам", "",
+                  "| Источник | Ссылок | Серверов | В подписке |",
+                  "| --- | --- | --- | --- |"]
+        counts = stats.get("src_counts") or []
+        src_stats = stats.get("src_stats") or {}
+        for i, name in enumerate(names):
+            label = name or f"источник #{i + 1}"
+            total, alive_n = src_stats.get(i, (0, 0))
+            cnt = counts[i] if i < len(counts) else 0
+            lines.append(f"| {i + 1}. {label} | {cnt} | {total} | {alive_n} |")
+        lines.append("")
+    lines += ["### ❌ Не попали в подписку", "",
+              f"Порт закрыт: **{stats.get('drop_port', 0)}** · "
+              f"туннель не прошёл: **{stats.get('drop_deep', 0)}**"
+              + (f" · нераспознанных ссылок: **{stats.get('bad', 0)}**"
+                 if stats.get("bad") else ""),
+              "", "Значок ✨ у имени сервера — YouTube через него работает "
               "без рекламы.", "", STATS_END]
     return "\n".join(lines)
 
@@ -1226,10 +1244,23 @@ def main():
     t_start = time.time()
 
     # --- источники ---
+    # формат строки: URL или URL :: Имя (имя попадает в лог и README,
+    # сам URL нигде не печатается — репозиторий публичный)
+    sources, src_names = [], []
     with open(args.sources, encoding="utf-8") as f:
-        sources = [ln.strip() for ln in f
-                   if ln.strip() and not ln.strip().startswith("#")]
+        for ln in f:
+            ln = ln.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            url, _, name = ln.partition(" :: ")
+            sources.append(url.strip())
+            src_names.append(name.strip() or None)
     log(f"[i] Источников в списке: {len(sources)}")
+
+    def src_label(i):
+        name = src_names[i] if i < len(src_names) else None
+        return f"#{i + 1} ({name})" if name else f"#{i + 1}"
+
     raw_links = []
     src_ok = 0
     src_counts = []
@@ -1248,14 +1279,15 @@ def main():
         if lines:
             src_ok += 1
         else:
-            log(f"  [!] {kind} #{i + 1} не дал серверов")
-        log(f"  [{i + 1}/{len(sources)}] {kind} #{i + 1} -> {len(lines)} ссылок")
+            log(f"  [!] {kind} {src_label(i)} не дал серверов")
+        log(f"  [{i + 1}/{len(sources)}] {kind} {src_label(i)} -> "
+            f"{len(lines)} ссылок")
         for ln in lines:
             raw_links.append((i, ln))
     log(f"[i] Всего ссылок скачано: {len(raw_links)}")
-    empty = [f"#{i + 1}" for i, c in enumerate(src_counts) if c == 0]
+    empty = [src_label(i) for i, c in enumerate(src_counts) if c == 0]
     if empty:
-        # номера без URL: логи публичного репозитория видны всем
+        # имена/номера без URL: логи публичного репозитория видны всем
         log(f"[i] Не дали серверов: источники {', '.join(empty)}")
 
     # --- парсинг + дедуп ---
@@ -1512,9 +1544,17 @@ def main():
         f"({len(prev_hosts)} → {len(cur_hosts)})")
 
     # --- статистика в README ---
+    src_stats = {}
+    for s in servers:
+        t, a = src_stats.get(s["src"], (0, 0))
+        src_stats[s["src"]] = (t + 1, a + (1 if s["alive"] else 0))
     stats = {
         "time": time.strftime("%Y-%m-%d %H:%M", time.gmtime()),
-        "unique": len(servers),
+        "src_ok": src_ok, "src_total": len(sources),
+        "links": len(raw_links), "unique": len(servers),
+        "src_names": src_names, "src_counts": src_counts,
+        "src_stats": src_stats,
+        "drop_port": drop_port, "drop_deep": drop_deep, "bad": bad,
         "port_ok": len(port_alive), "deep_ok": deep_ok,
         "port_only_ok": len(port_only), "final": len(alive),
         "white": len(white), "black": len(black),

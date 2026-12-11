@@ -3,6 +3,7 @@ name: VPN check
 on:
   schedule:
     - cron: "23 */3 * * *"   # каждые 3 часа (на 23-й минуте — ровные часы GitHub режет)
+    - cron: "47 2 * * *"     # страховка раз в сутки ночью: если плановые тики GitHub пропустил, подписка всё равно обновится
   workflow_dispatch: {}      # ручной запуск: вкладка Actions -> VPN check -> Run workflow
   push:
     branches: [ main ]      # пуш запускает проверку автоматически
