@@ -11,3 +11,4 @@ https://github.com/theakres/VPN/raw/main/all :: TheAkres VPN
 https://raw.githubusercontent.com/luxxuria/harvester/refs/heads/main/non_ru.txt :: Harvester (non-RU)
 https://raw.githubusercontent.com/PizdukMod/PizdukVPN/refs/heads/main/wl :: ПиздюкVPN (wl)
 https://raw.githubusercontent.com/dangerden41k/vpn-checker/data-cache/tunpass_uris.txt :: TunPass (снимок)
+https://raw.githubusercontent.com/zieng2/wl/main/vless_universal.txt :: Универсалка (zieng2)
