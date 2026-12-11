@@ -2,7 +2,8 @@ name: VPN check
 
 on:
   schedule:
-    - cron: "23 */3 * * *"   # каждые 3 часа (на 23-й минуте — ровные часы GitHub режет)
+    - cron: "23 */2 * * *"   # полный прогон каждые 2 часа: ⚡ Авто-выбор перепрыгивает на сервер с лучшим пингом
+    - cron: "*/30 * * * *"   # watchdog каждые 30 минут: если текущий ⚡ умер — сразу полный прогон и переезд на живой
     - cron: "47 2 * * *"     # страховка раз в сутки ночью: если плановые тики GitHub пропустил, подписка всё равно обновится
   workflow_dispatch: {}      # ручной запуск: вкладка Actions -> VPN check -> Run workflow
   push:
@@ -26,8 +27,14 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Случайная задержка (обновление не бьёт в одну и ту же минуту)
+      - name: Случайная задержка (только полный прогон; watchdog — без паузы)
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
+          if [ "$SCHEDULE" = "*/30 * * * *" ]; then
+            echo "[i] watchdog — без задержки"
+            exit 0
+          fi
           D=$((RANDOM % 600))
           echo "[i] пауза ${D}с"
           sleep "$D"
@@ -63,10 +70,23 @@ jobs:
       - name: Установка движков проверки (Xray-core + sing-box)
         run: bash scripts/get_bins.sh
 
-      - name: Проверка серверов
+      - name: Watchdog или полный прогон
         env:
           PYTHONUNBUFFERED: "1"
-        run: python scripts/check.py --deep
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          RUN_FULL=1
+          if [ "$SCHEDULE" = "*/30 * * * *" ]; then
+            echo "[i] watchdog: проверяю только ⚡ Авто-выбор каждой подписки"
+            if python scripts/check.py --watchdog; then
+              RUN_FULL=0   # все ⚡ живы — полный прогон не нужен
+            else
+              echo "[i] ⚡ умер — сразу полный прогон и переезд на живой"
+            fi
+          fi
+          if [ "$RUN_FULL" = "1" ]; then
+            python scripts/check.py --deep
+          fi
 
       - name: Коммит результатов (только публичные файлы)
         run: |

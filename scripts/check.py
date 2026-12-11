@@ -21,8 +21,9 @@ VPN Checker (DangerVPN) — проверялка серверов из публ�
     сервиса ipwhois.io, без ключа, с кешем на 14 дней в ip_cache.json).
  8. Пишет подписки с простыми именами «🇬🇧 Британия — Лондон» (флаг +
     страна — город; протокол, бренд и счёт не пишем — клиент показывает
-    протокол сам), первой строкой — псевдо-сервер с пометкой об
-    автообновлении каждые 6 часов:
+    протокол сам); первой строкой — ⚡ Авто-выбор (сервер с лучшим пингом
+    прогона), перед ним — инфо-строки: время обновления по МСК и
+    расшифровка значка ✨ (YouTube без рекламы):
     sub_plain.txt + sub_base64.txt (всё вместе),
     white_plain.txt + white_base64.txt (только «Белый»),
     black_plain.txt + black_base64.txt (только «ЧС»),
@@ -176,7 +177,7 @@ def classify(srv):
 # ---------------------------------------------------------------------------
 # Геолокация IP (ipwho.is — открытый API сервиса ipwhois.io, без ключа).
 # Результаты кешируются в ip_cache.json: у API лимит ~10k запросов/мес,
-# а проверка ходит каждые 6 часов. Свежими считаем записи младше 14 дней.
+# а проверка ходит каждые 2 часа. Свежими считаем записи младше 14 дней.
 # ---------------------------------------------------------------------------
 
 GEO_API = "https://ipwho.is/{ip}"
@@ -1148,7 +1149,7 @@ def render_stats(stats):
     # Публичный README: воронка серверов, расклад по протоколам/странам,
     # отчёт по источникам (с именами, без URL) и счётчики отбраковки.
     lines = [STATS_START, "## 📊 Статистика последней проверки", "",
-             f"**Время проверки:** {stats['time']} UTC", "",
+             f"**Время проверки:** {stats['time']} МСК", "",
              "| Метрика | Значение |", "| --- | --- |",
              f"| Источников скачано | {stats.get('src_ok', 0)}/"
              f"{stats.get('src_total', 0)} |",
@@ -1164,7 +1165,7 @@ def render_stats(stats):
     if not stats.get("first_run"):
         delta = stats["final"] - stats.get("prev_alive", stats["final"])
         dsign = "+" if delta >= 0 else "−"
-        lines += [f"**Динамика за последние 3 часа:** умерло "
+        lines += [f"**Динамика за последние 2 часа:** умерло "
                   f"{stats.get('died', 0)}, появилось новых "
                   f"{stats.get('fresh', 0)} — {stats.get('prev_alive', '?')} → "
                   f"{stats['final']} ({dsign}{abs(delta)})", ""]
@@ -1222,10 +1223,90 @@ def update_readme(path, stats):
         f.write(new)
 
 
+# ----------------------------------------------------------------------------- watchdog
+
+def watchdog_main(args):
+    """Быстрая проверка только ⚡ Авто-выбора (режим --watchdog).
+
+    Читает «⚡ Авто-выбор»-строку каждой подписки из *_plain.txt и проверяет
+    её сервер (порт + настоящий туннель, короткий бюджет):
+      все живы    -> выход 0: ничего не меняем, полный прогон не нужен;
+      кто-то умер -> выход 10: workflow сразу запускает полный прогон, и ⚡
+                     переезжает на следующий живой сервер с лучшим пингом
+                     (переезд «умер — сразу поменяли»).
+    Если ⚡-строки нет вообще (битые/пустые подписки) — тоже 10.
+    """
+    autos, broken, empty = {}, [], []
+    for name in ("sub", "white", "black"):
+        path = os.path.join(args.out_dir, name + "_plain.txt")
+        if not os.path.exists(path):
+            broken.append(name)
+            continue
+        uri, srv_lines = None, 0
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                ln = ln.strip()
+                if "#⚡" in ln and LINK_RE.match(ln):
+                    uri = ln
+                elif LINK_RE.match(ln) and "info@127.0.0.1" not in ln:
+                    srv_lines += 1
+        if not srv_lines:
+            empty.append(name)          # группа пустая — это норма
+        elif uri is None:
+            broken.append(name)         # серверы есть, а ⚡-строки нет — сломано
+        else:
+            autos[name] = uri
+    if broken:
+        log(f"[watchdog] нет ⚡-строки в подписках: {', '.join(broken)} "
+            f"— нужен полный прогон")
+        return 10
+    if not autos:
+        log("[watchdog] все группы пустые — нужен полный прогон")
+        return 10
+
+    bins = {"xray": os.path.join(args.bin_dir, "xray"),
+            "singbox": os.path.join(args.bin_dir, "sing-box")}
+    have = {e: b for e, b in bins.items() if os.path.exists(b)}
+    if not have:
+        log("[watchdog] нет бинарников — сверяю только порт")
+    pool = PortPool(args.base_port, 4)
+    lock = threading.Lock()
+    dead = []
+    for name, uri in autos.items():
+        srv = parse_link(uri)
+        alive, mark = False, uri.split("#", 1)[-1][:40]
+        if not srv:
+            alive = True  # не разобрали ссылку — не триггерим прогон зря
+            mark += " (не разобрали, считаем живым)"
+        elif tcp_check(srv["host"], srv["port"], args.port_timeout, {}, lock):
+            if srv["engine"] and srv["engine"] in have:
+                alive = deep_test(srv, have[srv["engine"]], srv["engine"],
+                                  pool, args.watchdog_timeout, False, [0])
+                mark += " · туннель " + (f"ок, {srv.get('ping')} ms"
+                                         if alive else "не прошёл")
+            else:
+                alive = True  # движка нет — открытого порта достаточно
+        else:
+            mark += " · порт закрыт"
+        log(f"[watchdog] {name}: {mark} -> {'ЖИВ' if alive else 'УМЕР'}")
+        if not alive:
+            dead.append(name)
+    if not dead:
+        log("[watchdog] ⚡ Авто-выбор жив во всех подписках — ничего не делаем")
+        return 0
+    log(f"[watchdog] ⚡ умер в подписках: {', '.join(dead)} — полный прогон")
+    return 10
+
+
 # ----------------------------------------------------------------------------- main
 
 def main():
     ap = argparse.ArgumentParser(description="VPN server checker")
+    ap.add_argument("--watchdog", action="store_true",
+                    help="проверить только ⚡-серверы подписок; "
+                         "выход 10 = кто-то умер, нужен полный прогон")
+    ap.add_argument("--watchdog-timeout", type=float, default=12.0,
+                    help="бюджет туннель-теста ⚡ в watchdog-режиме")
     ap.add_argument("--sources", default="sources.txt")
     ap.add_argument("--out-dir", default=".")
     ap.add_argument("--readme", default="README.md")
@@ -1240,6 +1321,9 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="для отладки: не более N серверов")
     ap.add_argument("--debug", action="store_true")
     args = ap.parse_args()
+
+    if args.watchdog:
+        sys.exit(watchdog_main(args))
 
     t_start = time.time()
 
@@ -1409,25 +1493,52 @@ def main():
     geo = geo_lookup(sorted({s["host"] for s in alive}),
                      os.path.join(args.out_dir, GEO_CACHE))
 
-    # сервер-заголовок в начале подписки: виден в клиенте как первая строка
-    # списка и сообщает, что подписка живая и как часто обновляется.
-    # Это псевдо-сервер (127.0.0.1:1) — подключаться к нему не нужно.
-    header_uri = ("vless://info@127.0.0.1:1?security=none&encryption=none"
-                  "#♻️ DangerVPN · Автообновление каждые 3 часа")
+    # --- подписки: инфо-строки, «Авто-выбор» и Happ-заголовки ---
+    #
+    # Что видит пользователь в карточке подписки (Happ):
+    #  1) зелёная строка (#announce) — что подписка живая, КОГДА обновлялась
+    #     (время по МСК — UTC пользователю непонятен) и что значит ✨;
+    #  2) первой «сервером» списка — ⚡ Авто-выбор: сервер с самым низким
+    #     пингом последней проверки (как «Автовыбор локации» вверху списка
+    #     у других впнов). Точный ping (мс) меряется на этапе 2 — это время
+    #     реального ответа через туннель. Полный прогон идёт каждые 2 часа
+    #     (⚡ перепрыгивает на нового лидера), если же текущий ⚡ умер —
+    #     watchdog каждые 30 минут ловит это и подписка переезжает сразу.
+    #     Постоянный авто-выбор в реальном времени — sub_auto (leastLoad).
+    msk = time.strftime("%d.%m.%Y %H:%M", time.gmtime(time.time() + 3 * 3600))
 
-    def write_subs(name, group):
+    def auto_uri_for(group):
+        """Ссылка на самый быстрый сервер группы под именем «⚡ Авто-выбор»."""
+        cands = [s for s in group if s.get("ping")]
+        if not cands:
+            cands = list(group)
+        if not cands:
+            return None
+        best = min(cands, key=lambda s: s.get("ping") or 10 ** 9)
+        label = (f"⚡ Авто-выбор — лучший пинг {best['ping']} ms"
+                 if best.get("ping") else "⚡ Авто-выбор")
+        return set_uri_name(best["uri"], label)
+
+    def write_subs(name, group, brand):
         # одинаковые имена внутри одного файла различаем номером:
         # «🇩🇪 Германия — Франкфурт», «… — Франкфурт 2», «… — Франкфурт 3»
         # (set_uri_name знает, куда имя писать: fragment или внутрь base64)
         seen = {}
-        uris = [header_uri]
+        srv_uris = []
         for s in group:
             n = seen.get(s["name"], 0) + 1
             seen[s["name"]] = n
-            if n > 1:
-                uris.append(set_uri_name(s["uri"], s["name"] + f" {n}"))
-            else:
-                uris.append(s["uri"])
+            srv_uris.append(set_uri_name(s["uri"], s["name"] + f" {n}")
+                            if n > 1 else s["uri"])
+        # инфо-строки для текстовых версий (Happ их показывает зелёными)
+        info = [
+            f"vless://info@127.0.0.1:1?security=none&encryption=none"
+            f"#♻️ {brand} · обновлено {msk} МСК · автообновление каждые 2 ч",
+            "vless://info@127.0.0.1:2?security=none&encryption=none"
+            "#✨ звёздочка у имени сервера = YouTube без рекламы",
+        ]
+        auto = auto_uri_for(group)
+        uris = info + ([auto] if auto else []) + srv_uris
         plain = "\n".join(uris) + "\n"
         with open(os.path.join(args.out_dir, name + "_plain.txt"), "w",
                   encoding="utf-8") as f:
@@ -1435,7 +1546,7 @@ def main():
         with open(os.path.join(args.out_dir, name + "_base64.txt"), "w",
                   encoding="utf-8") as f:
             f.write(base64.b64encode(plain.encode()).decode("ascii"))
-        return uris
+        return srv_uris, auto
 
     os.makedirs(args.out_dir, exist_ok=True)
 
@@ -1452,26 +1563,28 @@ def main():
         relabel(s, "black", i, geo)
     # общий sub: сначала весь «Белый», за ним «ЧС» — обе группы уже отсортированы
     alive[:] = white + black
-    sub_uris = write_subs("sub", alive)
-    white_uris = write_subs("white", white)
-    black_uris = write_subs("black", black)
+    sub_pack = write_subs("sub", alive, "DangerVPN")
+    white_pack = write_subs("white", white, "DangerVPN БС")
+    black_pack = write_subs("black", black, "DangerVPN ЧС")
 
-    # Happ-файлы подписок: plain-ссылки + заголовки профиля — у каждой
-    # подписки своё имя карточки и автообновление каждые 3 часа.
-    # Без псевдо-сервера-заголовка: его заменяют поля #profile-*
-    # (в plain/base64 версиях псевдо-сервер остаётся).
-    for fname, uris, title, ann in (
-            ("sub",   sub_uris,   "DangerVPN 🚀",
-             "♻️ DangerVPN · Автообновление каждые 3 часа"),
-            ("white", white_uris, "DangerVPN БС 🤍",
-             "♻️ DangerVPN БС · Автообновление каждые 3 часа"),
-            ("black", black_uris, "DangerVPN ЧС 🖤",
-             "♻️ DangerVPN ЧС · Автообновление каждые 3 часа")):
+    # Happ-файлы подписок: заголовки профиля + серверы. Зелёная строка
+    # карточки (#announce) — время последнего автообновления по МСК и
+    # расшифровка значка ✨, чтобы всё было понятно прямо в клиенте.
+    for fname, pack, title, brand in (
+            ("sub",   sub_pack,   "DangerVPN 🚀",    "DangerVPN"),
+            ("white", white_pack, "DangerVPN БС 🤍", "DangerVPN БС"),
+            ("black", black_pack, "DangerVPN ЧС 🖤", "DangerVPN ЧС")):
+        srv_uris, auto = pack
+        ann = (f"♻️ {brand} · обновлено {msk} МСК · автообновление каждые 2 ч"
+               f" · ✨ = YouTube без рекламы")
         lines = [
             "#profile-title: " + title,
             "#announce: base64:" + b64e(ann),
-            "#profile-update-interval: 3",
-        ] + uris[1:]
+            "#profile-update-interval: 2",
+        ]
+        if auto:
+            lines.append(auto)
+        lines += srv_uris
         with open(os.path.join(args.out_dir, fname), "w",
                   encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
@@ -1549,7 +1662,8 @@ def main():
         t, a = src_stats.get(s["src"], (0, 0))
         src_stats[s["src"]] = (t + 1, a + (1 if s["alive"] else 0))
     stats = {
-        "time": time.strftime("%Y-%m-%d %H:%M", time.gmtime()),
+        # время прогона по МСК (UTC+3): пользователь ориентируется по Москве
+        "time": time.strftime("%d.%m.%Y %H:%M", time.gmtime(time.time() + 3 * 3600)),
         "src_ok": src_ok, "src_total": len(sources),
         "links": len(raw_links), "unique": len(servers),
         "src_names": src_names, "src_counts": src_counts,
