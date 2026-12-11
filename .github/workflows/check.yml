@@ -31,22 +31,33 @@ jobs:
           echo "[i] пауза ${D}с"
           sleep "$D"
 
-      - name: Источники (секрет SOURCES_LIST или служебная ветка data-cache)
+      - name: Источники (секреты или служебная ветка data-cache)
         env:
           SOURCES_LIST: ${{ secrets.SOURCES_LIST }}
+          TUNPASS_URIS: ${{ secrets.TUNPASS_URIS }}
         run: |
+          git fetch -q origin data-cache 2>/dev/null || true
+          OK=""
           if [ -n "$SOURCES_LIST" ]; then
             printf '%s\n' "$SOURCES_LIST" > sources.txt
             echo "[i] источники: из секрета"
-          elif git fetch -q origin data-cache && git show FETCH_HEAD:sources.txt > sources.txt 2>/dev/null; then
+            OK=1
+          elif git show FETCH_HEAD:sources.txt > sources.txt 2>/dev/null; then
             echo "[i] источники: из служебной ветки data-cache"
-          else
-            echo "::error::Нет ни секрета SOURCES_LIST, ни ветки data-cache с файлом sources.txt"
-            exit 1
+            OK=1
           fi
-          # серверы авто-выбора tunpass (живут только в data-cache, в main их нет)
-          git fetch -q origin data-cache 2>/dev/null || true
-          git show FETCH_HEAD:tunpass_uris.txt > tunpass_uris.txt 2>/dev/null || touch tunpass_uris.txt
+          [ -n "$OK" ] || { echo "::error::Нет ни секрета SOURCES_LIST, ни ветки data-cache с sources.txt"; exit 1; }
+          # снимок серверов авто-выбора tunpass: сначала секрет (приватно),
+          # иначе файл со служебной ветки (пока секрет не заведён)
+          if [ -n "$TUNPASS_URIS" ]; then
+            printf '%s\n' "$TUNPASS_URIS" > tunpass_uris.txt
+            echo "[i] tunpass: из секрета"
+          else
+            git show FETCH_HEAD:tunpass_uris.txt > tunpass_uris.txt 2>/dev/null || touch tunpass_uris.txt
+            echo "[i] tunpass: из ветки data-cache (заведи секрет TUNPASS_URIS, чтобы убрать его из ветки)"
+          fi
+          # состояние прошлого прогона (для «динамики» в README)
+          git show FETCH_HEAD:state.json > state.json 2>/dev/null || rm -f state.json
 
       - name: Установка движков проверки (Xray-core + sing-box)
         run: bash scripts/get_bins.sh
@@ -56,11 +67,27 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: python scripts/check.py --deep
 
-      - name: Коммит результатов
+      - name: Коммит результатов (только публичные файлы)
         run: |
           git config user.name "dangervpn-bot"
           git config user.email "dangervpn-bot@users.noreply.github.com"
-          git add sub white black sub_auto dropped.txt sub_plain.txt sub_base64.txt white_plain.txt white_base64.txt black_plain.txt black_base64.txt README.md ip_cache.json state.json
+          git add sub white black sub_auto sub_plain.txt sub_base64.txt white_plain.txt white_base64.txt black_plain.txt black_base64.txt README.md ip_cache.json
           git diff --cached --quiet || git commit -m "check: $(date -u '+%Y-%m-%d %H:%M UTC')"
           git pull --rebase origin main || true
           git push
+
+      - name: Состояние прогона -> служебная ветка data-cache
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -f state.json ] || exit 0
+          git clone -q --depth 1 --branch data-cache \
+            "https://x-access-token:${GH_TOKEN}@github.com/dangerden41k/vpn-checker.git" \
+            /tmp/dc || exit 0
+          cp state.json /tmp/dc/
+          cd /tmp/dc
+          git config user.name "dangervpn-bot"
+          git config user.email "dangervpn-bot@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet || git commit -qm "state: $(date -u '+%Y-%m-%d %H:%M UTC')"
+          git push -q

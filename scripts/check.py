@@ -1145,11 +1145,14 @@ def deep_test(srv, binary, engine, pool, budget, debug, dbg_counter):
 # ----------------------------------------------------------------------------- статистика / README
 
 def render_stats(stats):
+    # В публичном README — только «воронка» серверов и расклад по
+    # протоколам/странам. Сведений об источниках (какие скачались, какие
+    # дали серверы) и списков непрошедших серверов здесь нет: они видны
+    # только владельцу — в логах Actions (по номерам, без URL) и в
+    # служебной ветке data-cache.
     lines = [STATS_START, "## 📊 Статистика последней проверки", "",
              f"**Время проверки:** {stats['time']} UTC", "",
              "| Метрика | Значение |", "| --- | --- |",
-             f"| Источников скачано | {stats['src_ok']}/{stats['src_total']} |",
-             f"| Ссылок получено | {stats['links']} |",
              f"| Уникальных серверов | {stats['unique']} |",
              f"| Порт открыт (этап 1) | {stats['port_ok']} |",
              f"| Прошли реальный тест (этап 2) | {stats['deep_ok']} |",
@@ -1180,17 +1183,8 @@ def render_stats(stats):
         for c, n in sorted(stats["countries"].items(), key=lambda x: -x[1]):
             lines.append(f"| {c} | {n} |")
         lines.append("")
-    lines += ["### ❌ Не попали в подписку", "",
-              f"Порт закрыт: **{stats.get('drop_port', 0)}** · "
-              f"туннель не прошёл: **{stats.get('drop_deep', 0)}**"
-              + (f" · нераспознанных ссылок: **{stats.get('bad', 0)}**"
-                 if stats.get("bad") else ""),
-              "", "Полный список с причинами — в файле `dropped.txt`. "
-              "Значок ✨ у имени сервера = YouTube через него работает "
-              "без рекламы.", ""]
-    # источники намеренно НЕ показываем: репозиторий публичный, а список
-    # источников — секрет
-    lines.append(STATS_END)
+    lines += ["Значок ✨ у имени сервера — YouTube через него работает "
+              "без рекламы.", "", STATS_END]
     return "\n".join(lines)
 
 
@@ -1238,6 +1232,7 @@ def main():
     log(f"[i] Источников в списке: {len(sources)}")
     raw_links = []
     src_ok = 0
+    src_counts = []
     for i, url in enumerate(sources):
         if url.startswith("file:"):
             try:
@@ -1249,12 +1244,19 @@ def main():
         else:
             lines = fetch_lines(url, src_no=i + 1)
             kind = "источник"
+        src_counts.append(len(lines))
         if lines:
             src_ok += 1
+        else:
+            log(f"  [!] {kind} #{i + 1} не дал серверов")
         log(f"  [{i + 1}/{len(sources)}] {kind} #{i + 1} -> {len(lines)} ссылок")
         for ln in lines:
             raw_links.append((i, ln))
     log(f"[i] Всего ссылок скачано: {len(raw_links)}")
+    empty = [f"#{i + 1}" for i, c in enumerate(src_counts) if c == 0]
+    if empty:
+        # номера без URL: логи публичного репозитория видны всем
+        log(f"[i] Не дали серверов: источники {', '.join(empty)}")
 
     # --- парсинг + дедуп ---
     servers, seen, bad = [], set(), 0
@@ -1340,7 +1342,8 @@ def main():
     log(f"[i] Итог в подписке: {len(alive)} серверов "
         f"(реальный тест: {deep_ok}, только порт: {len(port_only)})")
 
-    # --- кто не попал в подписку (отчёт для README) ---
+    # --- кто не попал в подписку (локальный отчёт; в публичный репозиторий
+    #     НЕ публикуется — в логах только счётчики) ---
     drop_port = drop_deep = 0
     dropped_lines = []
     for s in servers:
@@ -1509,14 +1512,9 @@ def main():
         f"({len(prev_hosts)} → {len(cur_hosts)})")
 
     # --- статистика в README ---
-    src_stats = {}
-    for s in servers:
-        t, a = src_stats.get(s["src"], (0, 0))
-        src_stats[s["src"]] = (t + 1, a + (1 if s["alive"] else 0))
     stats = {
         "time": time.strftime("%Y-%m-%d %H:%M", time.gmtime()),
-        "src_ok": src_ok, "src_total": len(sources),
-        "links": len(raw_links), "unique": len(servers),
+        "unique": len(servers),
         "port_ok": len(port_alive), "deep_ok": deep_ok,
         "port_only_ok": len(port_only), "final": len(alive),
         "white": len(white), "black": len(black),
@@ -1528,12 +1526,9 @@ def main():
             ((geo.get(s["host"]) or {}).get("f", "") + " "
              + (geo.get(s["host"]) or {}).get("c", "")).strip()
             for s in alive if (geo.get(s["host"]) or {}).get("c")),
-        "sources": list(enumerate(sources)),
-        "src_stats": src_stats,
         "died": len(died), "fresh": len(fresh),
         "prev_alive": len(prev_hosts), "first_run": first_run,
         "yt_clean": sum(1 for s in alive if s.get("yt") == "clean"),
-        "drop_port": drop_port, "drop_deep": drop_deep, "bad": bad,
     }
     update_readme(args.readme, stats)
     log(f"[i] {args.readme} обновлён")
