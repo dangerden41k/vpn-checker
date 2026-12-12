@@ -85,13 +85,15 @@ AUTO_ROUTING = {
                                   "expected": 1, "maxRTT": "1200ms",
                                   "tolerance": 0.02}},
         "tag": "balancer-auto-all"}],
-    "domainStrategy": "IPIfNonMatch",
+    # AsIs: маршрутизация вообще без DNS. IPIfNonMatch здесь ломал всё на
+    # Android: IP-правило приватных подсетей стоит первым, ядро резолвило
+    # КАЖДЫЙ домен через локальный DNS, а локального резолвера на телефоне
+    # нет (секции dns в конфиге тогда не было) — каждое соединение зависало:
+    # трафик 0 B/s везде, хотя пинг (TCP до сервера) показывался.
+    "domainStrategy": "AsIs",
     "rules": [
-        {"type": "field", "outboundTag": "direct",
-         "ip": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-                "100.64.0.0/10", "169.254.0.0/16", "::1/128", "fc00::/7",
-                "fe80::/10"]},
-        {"type": "field", "outboundTag": "direct", "protocol": ["bittorrent"]},
+        # сначала домены (совпадение без DNS); подсети ниже ловят только
+        # буквальные IP — доменные запросы до них уже ушли
         {"type": "field", "outboundTag": "direct", "domain": [
             "domain:yandex.ru", "domain:yandex.net", "domain:yastatic.net",
             "domain:sberbank.com", "domain:sber.ru", "domain:tinkoff.ru",
@@ -102,6 +104,14 @@ AUTO_ROUTING = {
             "domain:beeline.ru", "domain:nalog.gov.ru", "domain:hh.ru",
             "domain:dzen.ru", "domain:ok.ru", "domain:sbermegamarket.ru",
             "domain:aliexpress.ru", "domain:birja.tarantul.ru"]},
+        {"type": "field", "outboundTag": "direct", "protocol": ["bittorrent"]},
+        {"type": "field", "outboundTag": "direct",
+         "ip": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+                "100.64.0.0/10", "169.254.0.0/16", "::1/128", "fc00::/7",
+                "fe80::/10"]},
+        # DNS-запросы ядра — напрямую, не через VPN
+        {"type": "field", "outboundTag": "direct", "port": "53",
+         "ip": ["77.88.8.8", "8.8.8.8", "1.1.1.1"]},
         {"type": "field", "balancerTag": "balancer-auto-all",
          "network": "tcp,udp"},
     ],
@@ -1632,6 +1642,10 @@ def main():
         return {
             "remarks": remarks,
             "log": {"loglevel": "warning"},
+            # DNS только публичные резолверы: на Android локального
+            # резолвера нет, localhost-DNS вешал все прямые соединения
+            "dns": {"queryStrategy": "UseIP",
+                    "servers": ["77.88.8.8", "8.8.8.8", "1.1.1.1"]},
             "burstObservatory": {
                 "pingConfig": {"destination": "http://cp.cloudflare.com/generate_204",
                                "interval": "30s", "sampling": 1,
