@@ -21,13 +21,16 @@ VPN Checker (DangerVPN) — проверялка серверов из публ�
     сервиса ipwhois.io, без ключа, с кешем на 14 дней в ip_cache.json).
  8. Пишет подписки с простыми именами «🇬🇧 Британия — Лондон» (флаг +
     страна — город; протокол, бренд и счёт не пишем — клиент показывает
-    протокол сам); первой строкой — ⚡ Авто-выбор (сервер с лучшим пингом
-    прогона), перед ним — инфо-строки: время обновления по МСК и
-    расшифровка значка ✨ (YouTube без рекламы):
-    sub_plain.txt + sub_base64.txt (всё вместе),
-    white_plain.txt + white_base64.txt (только «Белый»),
-    black_plain.txt + black_base64.txt (только «ЧС»),
-    а также обновляет блок статистики в README.md.
+    протокол сам). Основные подписки — JSON-массивы конфигов Xray:
+    sub (всё вместе), white (только «Белый»), black (только «ЧС»).
+    Первым элементом каждой — «⚡ Авто-выбор»: один конфиг со всеми
+    серверами этой подписки и живым балансировщиком (самый быстрый из
+    доступных), за ним — по конфигу на каждый сервер. Те же серверы
+    списком ссылок — *_plain.txt и *_base64.txt (там «⚡ Авто-выбор» —
+    сервер с лучшим пингом прогона, перед ним инфо-строки: время
+    обновления по МСК и расшифровка значка ✨ = YouTube без рекламы).
+    Отдельно авто-выбор одним конфигом: sub_auto, white_auto, black_auto.
+    В конце обновляется блок статистики в README.md.
 
 Зависимости: только стандартная библиотека Python 3.8+.
 """
@@ -72,10 +75,56 @@ YT_VIDEO = "9bZkp7q19f0"  # монетизированный ролик: «гр�
 WEB_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
           "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
-# --- авто-выбор (sub_auto): маршрутизация с балансировщиком leastLoad ---
-# Схема повторяет авто-выбор tunpass: burstObservatory пингует ноды каждые
-# 30с, балансер держит самую быструю; RU-сервисы мимо VPN (direct).
+# --- подписки в формате JSON (конфиги Xray) ---
+#
+# Каждая подписка (sub / white / black) — JSON-массив конфигов Xray. Первым
+# элементом идёт «⚡ Авто-выбор»: ОДИН конфиг со ВСЕМИ серверами этой
+# подписки внутри и балансировщиком, за ним — по конфигу на каждый сервер
+# (ручной выбор страны, как раньше в списке ссылок). Клиент запускает такой
+# конфиг «как есть», поэтому авто-выбор в нём — живой балансировщик; в
+# списке ссылок живой балансировщик невозможен.
+#
+# Набор полей и протоколов повторяет рабочий конфиг авто-выбора из экспорта
+# Happ и не добавляет ничего сверх него: с лишними протоколами клиент
+# профиль отклонял — подключение висело, пинг показывался, трафик стоял на
+# нуле. В JSON попадают только vless (tcp+reality, tcp+tls, ws+tls, grpc,
+# xhttp) и trojan+tls. Shadowsocks и vmess остаются в текстовых списках
+# (*_plain.txt).
+
+# Локальные входы — как в рабочем образце: socks 127.0.0.1:10808 с
+# логином/паролем happ/happ и http 127.0.0.1:10809 (порты клиента Happ).
+JSON_INBOUNDS = [
+    {"listen": "127.0.0.1", "port": 10808, "protocol": "socks",
+     "settings": {"accounts": [{"user": "happ", "pass": "happ"}],
+                  "auth": "password", "udp": True},
+     "sniffing": {"destOverride": ["http", "tls", "quic"], "enabled": True,
+                  "routeOnly": False},
+     "tag": "socks-in"},
+    {"listen": "127.0.0.1", "port": 10809, "protocol": "http",
+     "settings": {}, "tag": "http-in"},
+]
+
+# Российские сайты (.ru, .su, .рф и зарубежные домены российских сервисов),
+# торренты и локальная сеть идут напрямую, мимо VPN
+DIRECT_RULES = [
+    {"type": "field", "outboundTag": "direct", "domain": [
+        "domain:ru", "domain:su", "domain:xn--p1ai",
+        "domain:yandex.com", "domain:yandex.net", "domain:yastatic.net",
+        "domain:sberbank.com", "domain:sber.com", "domain:vk.com"]},
+    {"type": "field", "outboundTag": "direct", "protocol": ["bittorrent"]},
+    {"type": "field", "outboundTag": "direct",
+     "ip": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+            "100.64.0.0/10", "169.254.0.0/16", "::1/128", "fc00::/7",
+            "fe80::/10"]},
+]
+
+# AsIs: при выборе маршрута ядро не обращается к DNS (на телефоне у ядра
+# своего резолвера нет): домены матчатся по имени, подсети — только для
+# соединений по буквальному IP.
+ONE_ROUTING = {"domainStrategy": "AsIs", "rules": DIRECT_RULES}
 AUTO_ROUTING = {
+    "domainStrategy": "AsIs",
+    # балансировщик leastLoad: из живых нод держит самую быструю
     "balancers": [{
         "fallbackTag": "auto-node-1",
         "selector": ["auto-node-"],
@@ -85,37 +134,166 @@ AUTO_ROUTING = {
                                   "expected": 1, "maxRTT": "1200ms",
                                   "tolerance": 0.02}},
         "tag": "balancer-auto-all"}],
-    # AsIs: маршрутизация вообще без DNS. IPIfNonMatch здесь ломал всё на
-    # Android: IP-правило приватных подсетей стоит первым, ядро резолвило
-    # КАЖДЫЙ домен через локальный DNS, а локального резолвера на телефоне
-    # нет (секции dns в конфиге тогда не было) — каждое соединение зависало:
-    # трафик 0 B/s везде, хотя пинг (TCP до сервера) показывался.
-    "domainStrategy": "AsIs",
-    "rules": [
-        # сначала домены (совпадение без DNS); подсети ниже ловят только
-        # буквальные IP — доменные запросы до них уже ушли
-        {"type": "field", "outboundTag": "direct", "domain": [
-            "domain:yandex.ru", "domain:yandex.net", "domain:yastatic.net",
-            "domain:sberbank.com", "domain:sber.ru", "domain:tinkoff.ru",
-            "domain:tbank.ru", "domain:avito.ru", "domain:wildberries.ru",
-            "domain:ozon.ru", "domain:vk.com", "domain:vk.ru", "domain:mail.ru",
-            "domain:gosuslugi.ru", "domain:rutube.ru", "domain:kinopoisk.ru",
-            "domain:2gis.ru", "domain:mts.ru", "domain:megafon.ru",
-            "domain:beeline.ru", "domain:nalog.gov.ru", "domain:hh.ru",
-            "domain:dzen.ru", "domain:ok.ru", "domain:sbermegamarket.ru",
-            "domain:aliexpress.ru", "domain:birja.tarantul.ru"]},
-        {"type": "field", "outboundTag": "direct", "protocol": ["bittorrent"]},
-        {"type": "field", "outboundTag": "direct",
-         "ip": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-                "100.64.0.0/10", "169.254.0.0/16", "::1/128", "fc00::/7",
-                "fe80::/10"]},
-        # DNS-запросы ядра — напрямую, не через VPN
-        {"type": "field", "outboundTag": "direct", "port": "53",
-         "ip": ["77.88.8.8", "8.8.8.8", "1.1.1.1"]},
+    "rules": DIRECT_RULES + [
         {"type": "field", "balancerTag": "balancer-auto-all",
-         "network": "tcp,udp"},
-    ],
+         "network": "tcp,udp"}],
 }
+
+# наблюдатель: каждые 30 с проверяет все ноды авто-выбора через туннель
+BURST_OBSERVATORY = {
+    "pingConfig": {"destination": "http://cp.cloudflare.com/generate_204",
+                   "interval": "30s", "sampling": 1, "timeout": "4s"},
+    "subjectSelector": ["auto-node-"],
+}
+
+# отпечатки uTLS из рабочего образца; прочие заменяем на chrome
+SAFE_FINGERPRINTS = ("chrome", "edge", "firefox", "ios", "random", "safari")
+
+
+def safe_fingerprint(fp):
+    fp = (fp or "chrome").lower()
+    return fp if fp in SAFE_FINGERPRINTS else "chrome"
+
+
+def json_outbound(o):
+    """Outbound проверки в виде, который клиент заведомо загружает.
+
+    Возвращает None, если сервер в этот набор не входит (shadowsocks, vmess,
+    транспорт без TLS и т. п.). Значения — из outbound'а, которым сервер
+    прошёл проверку; меняется только оформление.
+    """
+    if o.get("protocol") not in ("vless", "trojan"):
+        return None
+    st = o.get("streamSettings") or {}
+    net = st.get("network") or "tcp"
+    sec = st.get("security") or ""
+    if o["protocol"] == "vless":
+        if (net, sec) not in (("tcp", "reality"), ("tcp", "tls"), ("ws", "tls"),
+                              ("grpc", "tls"), ("grpc", "reality"),
+                              ("xhttp", "tls"), ("xhttp", "reality")):
+            return None
+        v = o["settings"]["vnext"][0]
+        user = v["users"][0]
+        addr = v["address"]
+        settings = {"vnext": [{"address": addr, "port": v["port"],
+                               "users": [{"id": user["id"],
+                                          "encryption": "none",
+                                          "flow": user.get("flow") or None}]}]}
+    else:
+        if (net, sec) != ("tcp", "tls"):
+            return None
+        s = o["settings"]["servers"][0]
+        addr = s["address"]
+        settings = {"servers": [{"address": addr, "port": s["port"],
+                                 "password": s["password"]}]}
+    stream = {"network": net, "security": sec}
+    if sec == "reality":
+        r = st["realitySettings"]
+        stream["realitySettings"] = {
+            "serverName": r.get("serverName") or addr,
+            "fingerprint": safe_fingerprint(r.get("fingerprint")),
+            "publicKey": r["publicKey"],
+            "shortId": r.get("shortId") or "",
+            "show": False,
+            "spiderX": r.get("spiderX") or "/"}
+    else:
+        t = st.get("tlsSettings") or {}
+        ts = {"serverName": t.get("serverName") or addr,
+              "fingerprint": safe_fingerprint(t.get("fingerprint")),
+              # сертификат не проверяем — так же сервер проверялся при тесте
+              "allowInsecure": True}
+        if t.get("alpn"):
+            ts["alpn"] = t["alpn"]
+        stream["tlsSettings"] = ts
+    if net == "ws":
+        w = st["wsSettings"]
+        stream["wsSettings"] = {
+            "path": w.get("path") or "/",
+            "headers": {"Host": (w.get("headers") or {}).get("Host") or addr}}
+    elif net == "grpc":
+        stream["grpcSettings"] = {"serviceName": st["grpcSettings"]["serviceName"]}
+    elif net == "xhttp":
+        x = st["xhttpSettings"]
+        stream["xhttpSettings"] = {"path": x.get("path") or "/",
+                                   "host": x.get("host") or addr,
+                                   "mode": x.get("mode") or "auto"}
+    return {"protocol": o["protocol"], "settings": settings,
+            "streamSettings": stream}
+
+
+def json_config(outs, remarks, routing, observatory=False):
+    """Полный конфиг Xray: тот же набор полей, что в рабочем образце."""
+    cfg = {}
+    if observatory:
+        cfg["burstObservatory"] = BURST_OBSERVATORY
+    cfg["inbounds"] = JSON_INBOUNDS
+    cfg["log"] = {"loglevel": "warning"}
+    cfg["meta"] = None
+    cfg["outbounds"] = outs + [{"protocol": "freedom", "tag": "direct"},
+                               {"protocol": "blackhole", "tag": "block"}]
+    cfg["remarks"] = remarks
+    cfg["routing"] = routing
+    return cfg
+
+
+def auto_nodes(group):
+    """Серверы группы, годные для JSON, — от лучшего пинга к худшему."""
+    nodes = [(s, json_outbound(s["out"])) for s in group]
+    nodes = [(s, o) for s, o in nodes if o]
+    nodes.sort(key=lambda so: (so[0].get("ping") is None,
+                               so[0].get("ping") or 0))
+    return nodes
+
+
+def auto_config(nodes, remarks):
+    """Конфиг авто-выбора: все ноды группы + балансировщик.
+
+    Первая нода — сервер с лучшим проверенным пингом: она же запасной выход
+    балансировщика (fallbackTag) и адрес, который клиент пингует у профиля.
+    """
+    outs = [dict(o, tag=f"auto-node-{i}") for i, (_, o) in enumerate(nodes, 1)]
+    return json_config(outs, remarks, AUTO_ROUTING, observatory=True)
+
+
+def plural(n, forms):
+    """Склонение: 1 сервер, 2 сервера, 5 серверов."""
+    n10, n100 = n % 10, n % 100
+    if n10 == 1 and n100 != 11:
+        return forms[0]
+    if 2 <= n10 <= 4 and not 12 <= n100 <= 14:
+        return forms[1]
+    return forms[2]
+
+
+def numbered_names(group):
+    """Имена серверов группы; одинаковые различаем номером («… 2», «… 3»)."""
+    seen, names = {}, []
+    for s in group:
+        n = seen.get(s["name"], 0) + 1
+        seen[s["name"]] = n
+        names.append(s["name"] + f" {n}" if n > 1 else s["name"])
+    return names
+
+
+def json_subscription(group, title, msk):
+    """JSON-массив подписки: [авто-выбор со всеми серверами, сервер, ...].
+
+    В имени авто-выбора — число серверов внутри и время обновления по МСК.
+    """
+    nodes = auto_nodes(group)
+    entries = []
+    if nodes:
+        entries.append(auto_config(
+            nodes, f"⚡ {title} — {len(nodes)} "
+            f"{plural(len(nodes), ('сервер', 'сервера', 'серверов'))} · "
+            f"обновлено {msk} МСК"))
+    for s, name in zip(group, numbered_names(group)):
+        o = json_outbound(s["out"])
+        if o:
+            entries.append(json_config([dict(o, tag="proxy")], name,
+                                       ONE_ROUTING))
+    return entries
+
 
 STATS_START = "<!-- STATS:START -->"
 STATS_END = "<!-- STATS:END -->"
@@ -1503,39 +1681,31 @@ def main():
     geo = geo_lookup(sorted({s["host"] for s in alive}),
                      os.path.join(args.out_dir, GEO_CACHE))
 
-    # --- подписки: инфо-строки, «Авто-выбор» и Happ-заголовки ---
+    # --- подписки ---
     #
-    # Что видит пользователь в карточке подписки (Happ):
-    #  1) зелёная строка (#announce), две строки в ней:
-    #       «♻️ автообновление каждые 3 ч · обновлено ДД.ММ.ГГГГ ЧЧ:ММ МСК»
-    #       «✨ = YouTube без рекламы»
-    #     — сначала интервал, потом дата и время последнего обновления
-    #     (по МСК — UTC пользователю непонятен; дату и время НЕ убирать —
-    #     просьба владельца), и ✨ переносом строки, чтобы она
-    #     была ровно ПОД зелёной строкой (отдельный info-узел Happ
-    #     отсортировал бы в список серверов по пингу — так не годится);
-    #  2) первым «сервером» списка — ⚡ Авто-выбор: сервер с самым низким
-    #     пингом последней проверки (как «Автовыбор локации» вверху списка
-    #     у других впнов). Точный ping (мс) меряется на этапе 2 — это время
-    #     реального ответа через туннель. Полный прогон идёт каждые 3 часа
-    #     (⚡ перепрыгивает на нового лидера), если же текущий ⚡ умер —
-    #     watchdog в цепочке прогонов ловит это каждые 30 минут и подписка
-    #     переезжает сразу. Постоянный авто-выбор в реальном времени —
-    #     sub_auto (leastLoad).
+    # sub / white / black — JSON-массивы (см. json_subscription): первым
+    # элементом «⚡ Авто-выбор» — конфиг со всеми серверами подписки и живым
+    # балансировщиком, за ним по конфигу на каждый сервер. В имени
+    # авто-выбора — время обновления по МСК.
+    # sub_plain.txt / white_plain.txt / black_plain.txt (+ *_base64.txt) —
+    # те же серверы списком ссылок. В списке ссылок живой балансировщик
+    # невозможен, поэтому первой там идёт «⚡ Авто-выбор» — сервер с лучшим
+    # пингом прогона (за границей), перед ним — инфо-строки: время
+    # обновления по МСК и расшифровка значка ✨ (YouTube без рекламы).
     msk = time.strftime("%d.%m.%Y %H:%M", time.gmtime(time.time() + 3 * 3600))
 
     def auto_uri_for(group):
         """Ссылка на самый быстрый сервер группы под именем «⚡ Авто-выбор».
 
-        Только Xray-серверы (vless/vmess/trojan — REALITY/TLS, замаскированные
-        под обычный HTTPS): голые ss/hysteria2/tuic на сырых IP из России
-        часто недоступны, даже если из-за рубежа они пингуются лучше всех.
-        Если Xray-серверов нет — берём просто самый быстрый из живых.
+        Для списка ссылок: живой балансировщик туда не вставить, поэтому
+        «Авто-выбор» там — один сервер. Берём его из тех же серверов, что
+        входят в JSON-авто-выбор (vless/trojan с REALITY/TLS, замаскированные
+        под обычный HTTPS): голые ss на сырых IP из России часто недоступны,
+        даже если из-за рубежа они пингуются лучше всех. Если таких нет —
+        просто самый быстрый из живых.
         """
         cands = [s for s in group
-                 if s.get("engine") == "xray" and s.get("ping")]
-        if not cands:
-            cands = [s for s in group if s.get("engine") == "xray"]
+                 if json_outbound(s.get("out")) and s.get("ping")]
         if not cands:
             cands = [s for s in group if s.get("ping")] or list(group)
         if not cands:
@@ -1549,19 +1719,13 @@ def main():
         # одинаковые имена внутри одного файла различаем номером:
         # «🇩🇪 Германия — Франкфурт», «… — Франкфурт 2», «… — Франкфурт 3»
         # (set_uri_name знает, куда имя писать: fragment или внутрь base64)
-        seen = {}
-        srv_uris = []
-        for s in group:
-            n = seen.get(s["name"], 0) + 1
-            seen[s["name"]] = n
-            srv_uris.append(set_uri_name(s["uri"], s["name"] + f" {n}")
-                            if n > 1 else s["uri"])
-        # инфо-строки для текстовых версий (без announce, поэтому и время,
-        # и расшифровка ✨ живут здесь зелёными строками; в Happ-файлах их
-        # роль играет #announce)
+        srv_uris = [set_uri_name(s["uri"], n) if n != s["name"] else s["uri"]
+                    for s, n in zip(group, numbered_names(group))]
+        # инфо-строки: время обновления и расшифровка ✨ — те же, что в
+        # имени авто-выбора основной подписки
         info = [
             f"vless://info@127.0.0.1:1?security=none&encryption=none"
-            f"#♻️ {brand} · автообновление каждые 3 ч · обновлено {msk} МСК",
+            f"#♻️ {brand} · обновлено {msk} МСК",
             "vless://info@127.0.0.1:2?security=none&encryption=none"
             "#✨ = YouTube без рекламы",
         ]
@@ -1574,7 +1738,6 @@ def main():
         with open(os.path.join(args.out_dir, name + "_base64.txt"), "w",
                   encoding="utf-8") as f:
             f.write(base64.b64encode(plain.encode()).decode("ascii"))
-        return srv_uris, auto
 
     os.makedirs(args.out_dir, exist_ok=True)
 
@@ -1591,108 +1754,46 @@ def main():
         relabel(s, "black", i, geo)
     # общий sub: сначала весь «Белый», за ним «ЧС» — обе группы уже отсортированы
     alive[:] = white + black
-    sub_pack = write_subs("sub", alive, "DangerVPN")
-    white_pack = write_subs("white", white, "DangerVPN БС")
-    black_pack = write_subs("black", black, "DangerVPN ЧС")
+    write_subs("sub", alive, "DangerVPN")
+    write_subs("white", white, "DangerVPN БС")
+    write_subs("black", black, "DangerVPN ЧС")
 
-    # Happ-файлы подписок: заголовки профиля + ⚡ Авто-выбор + серверы.
-    # Зелёная строка карточки (#announce) — две строки: интервал обновления
-    # и время последнего обновления; следующей строкой «✨ = YouTube без
-    # рекламы» (перенос внутри announce — Happ покажет её ровно под зелёной
-    # строкой, info-узлом она попадала бы в список серверов).
-    # ВАЖНО: дату и время обновления из announce НЕ УБИРАТЬ (просьба
-    # владельца) — всегда «обновлено ДД.ММ.ГГГГ ЧЧ:ММ МСК».
-    for fname, pack, title, brand in (
-            ("sub",   sub_pack,   "DangerVPN 🚀",    "DangerVPN"),
-            ("white", white_pack, "DangerVPN БС 🤍", "DangerVPN БС"),
-            ("black", black_pack, "DangerVPN ЧС 🖤", "DangerVPN ЧС")):
-        srv_uris, auto = pack
-        ann = (f"♻️ автообновление каждые 3 ч · обновлено {msk} МСК\n"
-               "✨ = YouTube без рекламы")
-        lines = [
-            "#profile-title: " + title,
-            "#announce: base64:" + b64e(ann),
-            "#profile-update-interval: 3",
-        ]
-        if auto:
-            lines.append(auto)
-        lines += srv_uris
+    for fname, group, title in (
+            ("sub", alive, "Авто-выбор"),
+            ("white", white, "Авто-выбор БС 🤍"),
+            ("black", black, "Авто-выбор ЧС 🖤")):
+        entries = json_subscription(group, title, msk)
         with open(os.path.join(args.out_dir, fname), "w",
                   encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
+            # компактно: подписка качается клиентом с ограничением по времени
+            json.dump(entries, f, ensure_ascii=False, separators=(",", ":"))
+        n_auto = len(entries[0]["outbounds"]) - 2 if entries else 0
+        log(f"[i] {fname}: авто-выбор из {n_auto} серверов + "
+            f"{len(entries) - 1} отдельных конфигов")
 
-    # --- авто-выбор: Xray-конфиги с балансировщиком leastLoad ---
-    # Схема как в авто-выборе tunpass: burstObservatory пингует все ноды
-    # каждые 30с, балансер держит самую быструю. Только xray-серверы:
-    # протоколы движка sing-box нельзя положить в один Xray-конфиг.
-    # Три конфига — «все», «БС», «ЧС»: в списке ссылок живой балансировщик
-    # не вставить (формат не позволяет), поэтому авто-выбор — отдельный
-    # конфиг под каждую подписку.
-    # ВАЖНО: socks-in БЕЗ пароля (auth: noauth). С паролем локальные
-    # подключения клиента мгновенно отбрасывались: ping сервера клиент
-    # мерил напрямую и показывал, а весь трафик стоял на нуле.
-    def make_auto_cfg(srvs, remarks):
-        # Первая нода — сервер с лучшим проверенным пингом (тот же, что ⚡
-        # в подписке): она же цель fallbackTag балансера и то, что клиент
-        # пингует у JSON-профиля. Алфавитный порядок тут ставил первой
-        # нодой случайный сервер, и «Пинг» у клиента бился в мёртвый.
-        srvs = sorted(srvs, key=lambda s: (s.get("ping") is None,
-                                           s.get("ping") or 0))
-        outs = []
-        for i, s in enumerate(srvs, 1):
-            o = json.loads(json.dumps(s["out"]))
-            o["tag"] = f"auto-node-{i}"
-            outs.append(o)
-        outs += [{"tag": "direct", "protocol": "freedom"},
-                 {"tag": "block", "protocol": "blackhole"}]
-        return {
-            "remarks": remarks,
-            "log": {"loglevel": "warning"},
-            # DNS только публичные резолверы: на Android локального
-            # резолвера нет, localhost-DNS вешал все прямые соединения
-            "dns": {"queryStrategy": "UseIP",
-                    "servers": ["77.88.8.8", "8.8.8.8", "1.1.1.1"]},
-            "burstObservatory": {
-                "pingConfig": {"destination": "http://cp.cloudflare.com/generate_204",
-                               "interval": "30s", "sampling": 1,
-                               "timeout": "4s"},
-                "subjectSelector": ["auto-node-"],
-            },
-            "inbounds": [
-                {"listen": "127.0.0.1", "port": 10808, "protocol": "socks",
-                 "settings": {"auth": "noauth", "udp": True},
-                 "sniffing": {"destOverride": ["http", "tls", "quic"],
-                              "enabled": True, "routeOnly": False},
-                 "tag": "socks-in"},
-                {"listen": "127.0.0.1", "port": 10809, "protocol": "http",
-                 "settings": {}, "tag": "http-in"},
-            ],
-            "outbounds": outs,
-            "routing": AUTO_ROUTING,
-        }
-
+    # запасной вариант: только авто-выбор, одним конфигом (та же нода, что
+    # первым элементом лежит в подписке)
     wrote_auto = []
-    for fname, srvs, remarks in (
-            ("sub_auto",   [s for s in alive if s.get("engine") == "xray"],
-             "⚡ DangerVPN Авто-выбор — все"),
-            ("white_auto", [s for s in white if s.get("engine") == "xray"],
-             "⚡ DangerVPN Авто-выбор БС 🤍"),
-            ("black_auto", [s for s in black if s.get("engine") == "xray"],
-             "⚡ DangerVPN Авто-выбор ЧС 🖤")):
-        if srvs:
-            with open(os.path.join(args.out_dir, fname), "w",
-                      encoding="utf-8") as f:
-                json.dump(make_auto_cfg(srvs, remarks), f,
-                          ensure_ascii=False, indent=1)
-            wrote_auto.append(f"{fname} ({len(srvs)})")
-        else:
-            log(f"[!] {fname}: нет Xray-серверов — файл не обновлён")
+    for fname, group, title in (
+            ("sub_auto", alive, "Авто-выбор"),
+            ("white_auto", white, "Авто-выбор БС 🤍"),
+            ("black_auto", black, "Авто-выбор ЧС 🖤")):
+        nodes = auto_nodes(group)
+        if not nodes:
+            log(f"[!] {fname}: нет подходящих серверов — файл не обновлён")
+            continue
+        with open(os.path.join(args.out_dir, fname), "w",
+                  encoding="utf-8") as f:
+            json.dump(auto_config(nodes, f"⚡ {title} — все серверы"),
+                      f, ensure_ascii=False, indent=1)
+        wrote_auto.append(f"{fname} ({len(nodes)})")
     if wrote_auto:
-        log("[i] Авто-выбор (leastLoad): " + ", ".join(wrote_auto))
+        log("[i] Авто-выбор отдельным конфигом (запас): "
+            + ", ".join(wrote_auto))
 
-    log(f"[i] Записано: sub/white/black (Happ), авто-выбор sub_auto/"
-        f"white_auto/black_auto, *_plain.txt, *_base64.txt, dropped.txt, "
-        f"README.md")
+    log("[i] Записано: sub/white/black (JSON: авто-выбор + конфиги "
+        "серверов), sub_auto/white_auto/black_auto, *_plain.txt, "
+        "*_base64.txt, dropped.txt, README.md")
 
     # --- динамика: кто умер и кто появился с прошлого прогона ---
     # state.json хранит хосты живого набора с прошлого раза; разница
