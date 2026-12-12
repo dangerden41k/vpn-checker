@@ -1165,7 +1165,7 @@ def render_stats(stats):
     if not stats.get("first_run"):
         delta = stats["final"] - stats.get("prev_alive", stats["final"])
         dsign = "+" if delta >= 0 else "−"
-        lines += [f"**Динамика за последние 2 часа:** умерло "
+        lines += [f"**Динамика за последние 3 часа:** умерло "
                   f"{stats.get('died', 0)}, появилось новых "
                   f"{stats.get('fresh', 0)} — {stats.get('prev_alive', '?')} → "
                   f"{stats['final']} ({dsign}{abs(delta)})", ""]
@@ -1496,15 +1496,18 @@ def main():
     # --- подписки: инфо-строки, «Авто-выбор» и Happ-заголовки ---
     #
     # Что видит пользователь в карточке подписки (Happ):
-    #  1) зелёная строка (#announce) — что подписка живая, КОГДА обновлялась
-    #     (время по МСК — UTC пользователю непонятен) и что значит ✨;
-    #  2) первой «сервером» списка — ⚡ Авто-выбор: сервер с самым низким
+    #  1) зелёная строка (#announce) — что подписка живая и КОГДА обновлялась
+    #     (время по МСК — UTC пользователю непонятен);
+    #  2) отдельной строкой — «✨ = YouTube без рекламы» (как на tunpass:
+    #     расшифровка значков живёт своей строкой, а не в куче с временем);
+    #  3) первым «сервером» списка — ⚡ Авто-выбор: сервер с самым низким
     #     пингом последней проверки (как «Автовыбор локации» вверху списка
     #     у других впнов). Точный ping (мс) меряется на этапе 2 — это время
-    #     реального ответа через туннель. Полный прогон идёт каждые 2 часа
+    #     реального ответа через туннель. Полный прогон идёт каждые 3 часа
     #     (⚡ перепрыгивает на нового лидера), если же текущий ⚡ умер —
-    #     watchdog каждые 30 минут ловит это и подписка переезжает сразу.
-    #     Постоянный авто-выбор в реальном времени — sub_auto (leastLoad).
+    #     watchdog в цепочке прогонов ловит это каждые 30 минут и подписка
+    #     переезжает сразу. Постоянный авто-выбор в реальном времени —
+    #     sub_auto (leastLoad).
     msk = time.strftime("%d.%m.%Y %H:%M", time.gmtime(time.time() + 3 * 3600))
 
     def auto_uri_for(group):
@@ -1530,12 +1533,13 @@ def main():
             seen[s["name"]] = n
             srv_uris.append(set_uri_name(s["uri"], s["name"] + f" {n}")
                             if n > 1 else s["uri"])
-        # инфо-строки для текстовых версий (Happ их показывает зелёными)
+        # инфо-строки: время обновления и расшифровка ✨ — каждую зелёной
+        # строкой, как на tunpass (время отдельно, значки отдельно)
         info = [
             f"vless://info@127.0.0.1:1?security=none&encryption=none"
-            f"#♻️ {brand} · обновлено {msk} МСК · автообновление каждые 2 ч",
+            f"#♻️ {brand} · обновлено {msk} МСК · автообновление каждые 3 ч",
             "vless://info@127.0.0.1:2?security=none&encryption=none"
-            "#✨ звёздочка у имени сервера = YouTube без рекламы",
+            "#✨ = YouTube без рекламы",
         ]
         auto = auto_uri_for(group)
         uris = info + ([auto] if auto else []) + srv_uris
@@ -1546,7 +1550,7 @@ def main():
         with open(os.path.join(args.out_dir, name + "_base64.txt"), "w",
                   encoding="utf-8") as f:
             f.write(base64.b64encode(plain.encode()).decode("ascii"))
-        return srv_uris, auto
+        return srv_uris, auto, info[1]
 
     os.makedirs(args.out_dir, exist_ok=True)
 
@@ -1567,20 +1571,21 @@ def main():
     white_pack = write_subs("white", white, "DangerVPN БС")
     black_pack = write_subs("black", black, "DangerVPN ЧС")
 
-    # Happ-файлы подписок: заголовки профиля + серверы. Зелёная строка
-    # карточки (#announce) — время последнего автообновления по МСК и
-    # расшифровка значка ✨, чтобы всё было понятно прямо в клиенте.
+    # Happ-файлы подписок: заголовки профиля + ✨-строка + ⚡ Авто-выбор +
+    # серверы. Зелёная строка карточки (#announce) — только время последнего
+    # автообновления по МСК; «✨ = YouTube без рекламы» идёт ОТДЕЛЬНОЙ
+    # строкой (info-узлом) сразу под ней — так не слипается в кашу.
     for fname, pack, title, brand in (
             ("sub",   sub_pack,   "DangerVPN 🚀",    "DangerVPN"),
             ("white", white_pack, "DangerVPN БС 🤍", "DangerVPN БС"),
             ("black", black_pack, "DangerVPN ЧС 🖤", "DangerVPN ЧС")):
-        srv_uris, auto = pack
-        ann = (f"♻️ {brand} · обновлено {msk} МСК · автообновление каждые 2 ч"
-               f" · ✨ = YouTube без рекламы")
+        srv_uris, auto, star_line = pack
+        ann = f"♻️ {brand} · обновлено {msk} МСК · автообновление каждые 3 ч"
         lines = [
             "#profile-title: " + title,
             "#announce: base64:" + b64e(ann),
-            "#profile-update-interval: 2",
+            "#profile-update-interval: 3",
+            star_line,
         ]
         if auto:
             lines.append(auto)

@@ -2,44 +2,86 @@ name: VPN check
 
 on:
   schedule:
-    - cron: "23 */2 * * *"   # полный прогон каждые 2 часа: ⚡ Авто-выбор перепрыгивает на сервер с лучшим пингом
-    - cron: "*/30 * * * *"   # watchdog каждые 30 минут: если текущий ⚡ умер — сразу полный прогон и переезд на живой
-    - cron: "47 2 * * *"     # страховка раз в сутки ночью: если плановые тики GitHub пропустил, подписка всё равно обновится
-  workflow_dispatch: {}      # ручной запуск: вкладка Actions -> VPN check -> Run workflow
+    # запасной канал: планировщик GitHub на этой репе стабильно молча
+    # пропускает слоты расписания, поэтому основная гарантия обновления —
+    # самоподдерживающаяся цепочка (шаг «Продолжение цепочки» ниже),
+    # а часовые слоты дают запасной вход с троттлингом 3 часа
+    - cron: "23 * * * *"
+  workflow_dispatch: {}      # ручной запуск И самоподдерживающаяся цепочка
   push:
-    branches: [ main ]      # пуш запускает проверку автоматически
+    branches: [ main ]       # пуш запускает проверку сразу, без троттлинга
 
 permissions:
   contents: write
+  actions: write            # цепочке нужно право запускать себя (gh workflow run)
 
 concurrency:
-  group: vpn-check
+  # прогоны цепочки (workflow_dispatch) спят до срока проверки и не должны
+  # занимать общий слот vpn-check — им выдаётся личная группа на прогон
+  group: ${{ github.event_name == 'workflow_dispatch' && format('chain-{0}', github.run_id) || 'vpn-check' }}
   cancel-in-progress: false
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 300    # цепочка спит до ~3 часов до срока проверки
     steps:
       - uses: actions/checkout@v4
 
+      # Троттлинг: когда была последняя проверка? Время берём из state.json
+      # на служебной ветке data-cache (туда его пишет шаг «Состояние прогона»).
+      - name: Троттлинг 3 часа
+        id: fresh
+        run: |
+          git fetch -q origin data-cache 2>/dev/null || true
+          LAST=$( (git show FETCH_HEAD:state.json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin)['t'])") || echo "1970-01-01 00:00:00")
+          AGE=$(( $(date -u +%s) - $(date -u -d "$LAST UTC" +%s) ))
+          REM=0
+          if [ "$AGE" -lt 10800 ]; then REM=$(( 10800 - AGE )); fi
+          echo "[i] последняя проверка: $LAST (возраст ${AGE}s, до срока ${REM}s)"
+          echo "remaining=$REM" >> "$GITHUB_OUTPUT"
+
+      # Цепочка вместо пропуска СПИТ до срока проверки, просыпаясь каждые
+      # 30 минут: между снами быстрый watchdog — если текущий ⚡ Авто-выбор
+      # умер, полный прогон и публикация происходят сразу, не дожидаясь срока.
+      - name: Ожидание срока + watchdog ⚡ каждые 30 минут (цепочка)
+        if: github.event_name == 'workflow_dispatch' && steps.fresh.outputs.remaining != '0'
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          bash scripts/get_bins.sh   # для туннель-тестов watchdog'а
+          REM=${{ steps.fresh.outputs.remaining }}
+          echo "[i] цепочка спит до срока ($REM s), просыпаясь каждые 30 минут"
+          FORCE=0
+          while [ "$REM" -gt 0 ]; do
+            S=$(( REM < 1800 ? REM : 1800 ))
+            sleep "$S"
+            REM=$(( REM - S ))
+            if [ "$REM" -eq 0 ]; then break; fi
+            if python scripts/check.py --watchdog; then
+              echo "[i] ⚡ Авто-выбор жив, до срока ${REM}s"
+            else
+              echo "[i] ⚡ умер — полный прогон прямо сейчас, не дожидаясь срока"
+              FORCE=1
+              break
+            fi
+          done
+          echo "FORCE_FULL=$FORCE" >> "$GITHUB_ENV"
+
       - uses: actions/setup-python@v5
+        if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
         with:
           python-version: "3.11"
 
-      - name: Случайная задержка (только полный прогон; watchdog — без паузы)
-        env:
-          SCHEDULE: ${{ github.event.schedule }}
+      - name: Случайная задержка (обновление не бьёт в одну и ту же минуту)
+        if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
         run: |
-          if [ "$SCHEDULE" = "*/30 * * * *" ]; then
-            echo "[i] watchdog — без задержки"
-            exit 0
-          fi
           D=$((RANDOM % 600))
           echo "[i] пауза ${D}с"
           sleep "$D"
 
       - name: Источники (секреты или служебная ветка data-cache)
+        if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
         env:
           SOURCES_LIST: ${{ secrets.SOURCES_LIST }}
           TUNPASS_URIS: ${{ secrets.TUNPASS_URIS }}
@@ -68,47 +110,73 @@ jobs:
           git show FETCH_HEAD:state.json > state.json 2>/dev/null || rm -f state.json
 
       - name: Установка движков проверки (Xray-core + sing-box)
-        run: bash scripts/get_bins.sh
+        if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
+        run: |
+          bash scripts/get_bins.sh
+          # страница релизов GitHub бывает недоступна (504) — добиваем повторами
+          for i in 1 2; do
+            [ -x bin/sing-box ] && break
+            echo "[i] sing-box не скачался — повтор ${i}/2, ждём 60с"
+            sleep 60
+            bash scripts/get_bins.sh
+          done
 
-      - name: Watchdog или полный прогон
+      - name: Проверка серверов
+        if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
         env:
           PYTHONUNBUFFERED: "1"
-          SCHEDULE: ${{ github.event.schedule }}
-        run: |
-          RUN_FULL=1
-          if [ "$SCHEDULE" = "*/30 * * * *" ]; then
-            echo "[i] watchdog: проверяю только ⚡ Авто-выбор каждой подписки"
-            if python scripts/check.py --watchdog; then
-              RUN_FULL=0   # все ⚡ живы — полный прогон не нужен
-            else
-              echo "[i] ⚡ умер — сразу полный прогон и переезд на живой"
-            fi
-          fi
-          if [ "$RUN_FULL" = "1" ]; then
-            python scripts/check.py --deep
-          fi
+        run: python scripts/check.py --deep
 
       - name: Коммит результатов (только публичные файлы)
+        if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
         run: |
           git config user.name "dangervpn-bot"
           git config user.email "dangervpn-bot@users.noreply.github.com"
           git add sub white black sub_auto sub_plain.txt sub_base64.txt white_plain.txt white_base64.txt black_plain.txt black_base64.txt README.md ip_cache.json
           git diff --cached --quiet || git commit -m "check: $(date -u '+%Y-%m-%d %H:%M UTC')"
-          git pull --rebase origin main || true
-          git push
+          # гонка прогонов: если origin ушёл вперёд, значит более свежая
+          # проверка уже опубликована другим прогоном — свой коммит пропускаем
+          for i in 1 2 3; do
+            git fetch origin main || true
+            BEHIND=$(git rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
+            if [ "$BEHIND" -gt 0 ]; then
+              echo "::warning::origin/main ушёл вперёд (${BEHIND} комм.) — свежая проверка уже опубликована, свой коммит пропускаю"
+              exit 0
+            fi
+            if git push; then
+              exit 0
+            fi
+            echo "[i] push не прошёл — повтор ${i}/3 через 15с"
+            sleep 15
+          done
+          echo "::warning::не удалось запушить результаты за 3 попытки — они остались в логе прогона"
+          exit 0
 
       - name: Состояние прогона -> служебная ветка data-cache
+        if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           [ -f state.json ] || exit 0
           git clone -q --depth 1 --branch data-cache \
-            "https://x-access-token:${GH_TOKEN}@github.com/dangerden41k/vpn-checker.git" \
-            /tmp/dc || exit 0
-          cp state.json /tmp/dc/
+            "https://x-access-token:${GH_TOKEN}@github.com/dangerden41k/vpn-checker.git" /tmp/dc 2>/dev/null || exit 0
+          cp state.json /tmp/dc/state.json
           cd /tmp/dc
           git config user.name "dangervpn-bot"
           git config user.email "dangervpn-bot@users.noreply.github.com"
           git add state.json
-          git diff --cached --quiet || git commit -qm "state: $(date -u '+%Y-%m-%d %H:%M UTC')"
-          git push -q
+          git diff --cached --quiet || git commit -m "state: $(date -u '+%Y-%m-%d %H:%M UTC')"
+          git push -q origin data-cache || true
+
+      # Самоподдерживающаяся цепочка: каждый цепочный прогон запускает
+      # следующий (тот спит до срока, проверяет и запускает новый). Даже
+      # если проверка упала — цепочка продолжается, следующий прогон
+      # повторит попытку. Умирает только если Actions выключат целиком.
+      - name: Продолжение цепочки
+        if: always() && !cancelled() && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run check.yml --ref main \
+            && echo "[i] следующий прогон цепочки запущен" \
+            || echo "::warning::не удалось запустить следующий прогон цепочки — перезапусти вручную: Actions -> VPN check -> Run workflow"
