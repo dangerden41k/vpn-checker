@@ -1611,21 +1611,26 @@ def main():
                   encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
-    # --- авто-выбор: Xray-конфиг с балансировщиком leastLoad ---
+    # --- авто-выбор: Xray-конфиги с балансировщиком leastLoad ---
     # Схема как в авто-выборе tunpass: burstObservatory пингует все ноды
     # каждые 30с, балансер держит самую быструю. Только xray-серверы:
     # протоколы движка sing-box нельзя положить в один Xray-конфиг.
-    auto_srvs = [s for s in alive if s.get("engine") == "xray"]
-    if auto_srvs:
+    # Три конфига — «все», «БС», «ЧС»: в списке ссылок живой балансировщик
+    # не вставить (формат не позволяет), поэтому авто-выбор — отдельный
+    # конфиг под каждую подписку.
+    # ВАЖНО: socks-in БЕЗ пароля (auth: noauth). С паролем локальные
+    # подключения клиента мгновенно отбрасывались: ping сервера клиент
+    # мерил напрямую и показывал, а весь трафик стоял на нуле.
+    def make_auto_cfg(srvs, remarks):
         outs = []
-        for i, s in enumerate(auto_srvs, 1):
+        for i, s in enumerate(srvs, 1):
             o = json.loads(json.dumps(s["out"]))
             o["tag"] = f"auto-node-{i}"
             outs.append(o)
         outs += [{"tag": "direct", "protocol": "freedom"},
                  {"tag": "block", "protocol": "blackhole"}]
-        auto_cfg = {
-            "remarks": "DangerVPN Авто-выбор ⚡",
+        return {
+            "remarks": remarks,
             "log": {"loglevel": "warning"},
             "burstObservatory": {
                 "pingConfig": {"destination": "http://cp.cloudflare.com/generate_204",
@@ -1635,8 +1640,7 @@ def main():
             },
             "inbounds": [
                 {"listen": "127.0.0.1", "port": 10808, "protocol": "socks",
-                 "settings": {"accounts": [{"pass": "happ", "user": "happ"}],
-                              "auth": "password", "udp": True},
+                 "settings": {"auth": "noauth", "udp": True},
                  "sniffing": {"destOverride": ["http", "tls", "quic"],
                               "enabled": True, "routeOnly": False},
                  "tag": "socks-in"},
@@ -1646,16 +1650,29 @@ def main():
             "outbounds": outs,
             "routing": AUTO_ROUTING,
         }
-        with open(os.path.join(args.out_dir, "sub_auto"), "w",
-                  encoding="utf-8") as f:
-            json.dump(auto_cfg, f, ensure_ascii=False, indent=1)
-        log(f"[i] sub_auto: авто-выбор на {len(auto_srvs)} Xray-серверах "
-            f"(leastLoad)")
-    else:
-        log("[!] sub_auto: нет Xray-серверов — файл не обновлён")
 
-    log(f"[i] Записано: sub/white/black (Happ), sub_auto (авто-выбор), "
-        f"*_plain.txt, *_base64.txt, dropped.txt, README.md")
+    wrote_auto = []
+    for fname, srvs, remarks in (
+            ("sub_auto",   [s for s in alive if s.get("engine") == "xray"],
+             "⚡ DangerVPN Авто-выбор — все"),
+            ("white_auto", [s for s in white if s.get("engine") == "xray"],
+             "⚡ DangerVPN Авто-выбор БС 🤍"),
+            ("black_auto", [s for s in black if s.get("engine") == "xray"],
+             "⚡ DangerVPN Авто-выбор ЧС 🖤")):
+        if srvs:
+            with open(os.path.join(args.out_dir, fname), "w",
+                      encoding="utf-8") as f:
+                json.dump(make_auto_cfg(srvs, remarks), f,
+                          ensure_ascii=False, indent=1)
+            wrote_auto.append(f"{fname} ({len(srvs)})")
+        else:
+            log(f"[!] {fname}: нет Xray-серверов — файл не обновлён")
+    if wrote_auto:
+        log("[i] Авто-выбор (leastLoad): " + ", ".join(wrote_auto))
+
+    log(f"[i] Записано: sub/white/black (Happ), авто-выбор sub_auto/"
+        f"white_auto/black_auto, *_plain.txt, *_base64.txt, dropped.txt, "
+        f"README.md")
 
     # --- динамика: кто умер и кто появился с прошлого прогона ---
     # state.json хранит хосты живого набора с прошлого раза; разница
