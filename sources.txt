@@ -1,13 +1,13 @@
-# Список источников подписок — по одному URL в строке.
-# После « :: » можно дать имя — оно попадает в лог и README (сам URL не публикуется).
-# Строки, начинающиеся с # — комментарии.
+# Список источников и подписок — по одному URL на строку.
+# После «::» — имя: оно попадает только во внутренний отчёт.
+# Строки, начинающиеся с #, — комментарии.
 
-https://gist.githubusercontent.com/w80861248-byte/cc569bda41570037493a84c7426cd4d0/raw/NokiaVPN :: NokiaVPN
-https://raw.githubusercontent.com/s0ulcoil/HavenVPN/refs/heads/main/Haven :: HavenVPN
-https://raw.githubusercontent.com/Maskkost93/kizyak-vpn-4.0/refs/heads/main/kizyakbeta6BL.txt :: Кизяк VPN
+https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs_base64.txt :: 0xRadikal (verified)
+https://havenvpnsub.havenvpnsupport.workers.dev/haven :: HavenVPN
+https://raw.githubusercontent.com/Maskkost93/kizyak-vpn-4.0/refs/heads/main/kizyakbeta8.txt :: Кизяк VPN (v8)
 https://github.com/PizdukMod/PizdukVPN/raw/refs/heads/main/Mixer :: ПиздюкVPN (Mixer)
 https://hub.mos.ru/akelladejavu/bunker/-/raw/main/BEST_LIST.txt :: Bunker (BEST_LIST)
-https://github.com/theakres/VPN/raw/main/all :: TheAkres VPN
+https://raw.githubusercontent.com/itsyebekhe/PSG/main/subscriptions/xray/mix :: PSG (xray mix)
 https://raw.githubusercontent.com/luxxuria/harvester/refs/heads/main/non_ru.txt :: Harvester (non-RU)
 https://raw.githubusercontent.com/PizdukMod/PizdukVPN/refs/heads/main/wl :: ПиздюкVPN (wl)
 https://raw.githubusercontent.com/dangerden41k/vpn-checker/data-cache/tunpass_uris.txt :: TunPass (снимок)
