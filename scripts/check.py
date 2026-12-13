@@ -1944,15 +1944,16 @@ def main():
         подписки; в base64-варианте они оказываются внутри кода."""
         def b64(s):
             return base64.b64encode(s.encode()).decode("ascii")
+        announce = (
+            f"♻️ {brand} · обновляется автоматически каждые 3 часа. "
+            "⚡ Авто-выбор — сервер с лучшим пингом прогона, "
+            "✨ = YouTube без рекламы.")
         return "\n".join([
             f"#profile-title: base64:{b64('♻️ ' + brand)}",
             "#profile-update-interval: 3",
             "#profile-web-page-url: "
             "https://github.com/dangerden41k/vpn-checker",
-            f"#announce: base64:{b64(
-                f'♻️ {brand} · обновляется автоматически каждые 3 часа. '
-                '⚡ Авто-выбор — сервер с лучшим пингом прогона, '
-                '✨ = YouTube без рекламы.')}",
+            "#announce: base64:" + b64(announce),
         ])
 
     def write_subs(name, group, brand):
