@@ -305,6 +305,25 @@ def sub_description(msk):
             "✨ = YouTube без рекламы")
 
 
+def announce_text(msk, kind="sub"):
+    """Описание текстовой подписки (#announce) — короткие строки с значками,
+    как у крупных сервисов. Строки по ~40 символов: клиент центрирует их и
+    показывает под названием. Только то, что правда для списка ссылок:
+    первый в списке — ОДИН самый быстрый сервер, а не авто-выбор."""
+    lines = [f"♻️ Обновлено {msk} МСК",
+             "🔄 Проверка серверов каждые 3 часа",
+             "🌍 Все рабочие серверы в одном списке",
+             "⚡ Первый в списке — самый быстрый",
+             "✨ — YouTube без рекламы"]
+    if kind == "white":
+        lines.append("🤍 Для блокировок и белых списков")
+    elif kind == "black":
+        lines.append("🖤 Для обычного интернета (Wi-Fi, LTE)")
+    else:
+        lines.append("🤍 БС — блокировки · 🖤 ЧС — обычный интернет")
+    return "\n".join(lines)
+
+
 def numbered_names(group):
     """Имена серверов группы; одинаковые различаем номером («… 2», «… 3»)."""
     seen, names = {}, []
@@ -2012,7 +2031,7 @@ def main():
                  if best.get("ping") else "⚡ Быстрый сервер")
         return set_uri_name(best["uri"], label)
 
-    def prof_meta(brand):
+    def prof_meta(brand, kind="sub"):
         """Служебные заголовки текстовой подписки (Happ, v2rayNG, Hiddify,
         Streisand): название и описание. raw.githubusercontent — статический
         хост и не отдаёт HTTP-заголовки profile-title/announce, поэтому
@@ -2026,7 +2045,7 @@ def main():
             "#profile-update-interval: 3",
             "#profile-web-page-url: "
             "https://github.com/dangerden41k/vpn-checker",
-            "#announce: base64:" + b64(sub_description(msk)),
+            "#announce: base64:" + b64(announce_text(msk, kind)),
         ])
 
     def write_subs(name, group, brand):
@@ -2040,7 +2059,7 @@ def main():
         # подписки (announce), страны и динамика (+N/-M) — в README
         auto = auto_uri_for(group)
         uris = ([auto] if auto else []) + srv_uris
-        plain = prof_meta(brand) + "\n\n" + "\n".join(uris) + "\n"
+        plain = prof_meta(brand, name) + "\n\n" + "\n".join(uris) + "\n"
         with open(os.path.join(args.out_dir, name + "_plain.txt"), "w",
                   encoding="utf-8") as f:
             f.write(plain)

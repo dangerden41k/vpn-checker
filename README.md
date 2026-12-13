@@ -7,14 +7,15 @@
 
 ## 📲 Подписка
 
-| Что | Ссылка |
-| --- | --- |
-| **Основная — все серверы** | https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/sub |
-| 🤍 Только «БС» (Белый) — для блокировок и белых списков | https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/white |
-| 🖤 Только «ЧС» — обычный интернет | https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/black |
+| Что | Ссылка (список, base64) | JSON — авто-выбор из всех серверов |
+| --- | --- | --- |
+| **Основная — все серверы** | https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/sub_base64.txt | https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/sub |
+| 🤍 Только «БС» (Белый) — для блокировок и белых списков | https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/white_base64.txt | https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/white |
+| 🖤 Только «ЧС» — обычный интернет | https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/black_base64.txt | https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/black |
 
 - **Формат — JSON для Happ** (конфиги Xray). В каждой подписке первым стоит профиль **DangerVPN 🚀** — один профиль, внутри которого прописаны все серверы этой подписки. Клиент сам проверяет их каждые 30 секунд и держит самый быстрый из доступных; перестал сервер отвечать — новые соединения уходят на следующий живой. В «Основной» — все серверы, в «БС» — только Белые, в «ЧС» — только ЧС.
-- **Авто-выбор со всеми серверами работает только в JSON-подписках из таблицы выше** (`sub` / `white` / `black`): балансировщик живёт в конфиге Xray, а в списке ссылок (`*_plain.txt`, `*_base64.txt`) его быть не может — там «⚡ Быстрый сервер» это один сервер. Для Happ добавляй именно ссылки из таблицы.
+- **Список (base64)** — основная ссылка: название и описание подписки (время обновления, расшифровка ✨) уже внутри, работает в Happ и других клиентах. Первая строка там «⚡ Быстрый сервер» — один самый быстрый сервер последней проверки.
+- **JSON** — только для Happ: авто-выбор со всеми серверами и переключением на лету. Он есть только здесь: балансировщик живёт в конфиге Xray, в списке ссылок его быть не может.
 - Дальше в списке — те же серверы по одному («🇩🇪 Германия — Франкфурт»), если нужен конкретный.
 - В JSON попадают серверы vless и trojan с REALITY/TLS — замаскированные под обычный HTTPS. Прочие (ss, vmess, hysteria2, vless без TLS/REALITY и vless с шифрованием mlkem768x25519plus) есть только в текстовых версиях списков.
 - Российские сайты (`.ru`, `.su`, `.рф`, Яндекс, Сбер, ВК), торренты и локальная сеть идут напрямую, мимо VPN — и в авто-выборе, и у отдельных серверов.
