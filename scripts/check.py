@@ -626,12 +626,16 @@ def geo_lookup(hosts, cache_path):
 def relabel(srv, cat, idx, geo):
     """Проставляет имя «🇬🇧 Британия — Лондон».
 
+    Приоритет — реальный выход туннеля (srv["exit"] с deep-этапа, ipwho.is
+    через сам туннель): у хостеров домен может смотреть в несколько IP,
+    и имя по домену выходит враньём. Нет выхода — гео-база по адресу.
+
     У vless/trojan/ss/hysteria2/… имя живёт в #фрагменте ссылки, и мы
     просто заменяем его. У vmess и ssr клиент имя из фрагмента НЕ читает —
     оно зашито внутри base64-полезной нагрузки (поле ps / remarks), поэтому
     для них пересобираем payload с новым именем.
     """
-    g = geo.get(srv["host"]) or {}
+    g = srv.get("exit") or (geo.get(srv["host"]) or {})
     place = g.get("c", "")
     if g.get("ct"):
         place += " — " + g["ct"]
@@ -1463,6 +1467,60 @@ def yt_check(local_port, deadline):
             pass
 
 
+def exit_geo(local_port, deadline):
+    """Страна и город РЕАЛЬНОГО выхода туннеля.
+
+    ipwho.is отвечает за IP того, кто спросил; запрос идёт через туннель,
+    значит это выходной IP сервера, а не резолв домена (у хостеров домены
+    часто смотрят в несколько IP с разной гео-регистрацией — по домену
+    выходит вран вроде «Gemeente Oldambt» у амстердамского IP). Квоты
+    ipwho.is не трогаем: каждый запрос приходит со своего уникального
+    выходного IP. Возврат {"c": страна ру, "f": флаг, "ct": город,
+    "ip": IP} или None — тогда имя будет по гео-базе адреса сервера.
+    """
+    remaining = deadline - time.time()
+    if remaining <= 4.0:
+        return None
+    tmo = min(9.0, remaining)
+    s = ss = None
+    try:
+        s = socks5_connect(local_port, "ipwho.is", 443, timeout=tmo)
+        ss = ssl.create_default_context().wrap_socket(
+            s, server_hostname="ipwho.is")
+        req = ("GET / HTTP/1.1\r\nHost: ipwho.is\r\nUser-Agent: " + UA +
+               "\r\nAccept: application/json\r\nConnection: close\r\n\r\n")
+        ss.sendall(req.encode())
+        ss.settimeout(tmo)
+        buf = b""
+        while len(buf) < 200_000:
+            try:
+                chunk = ss.recv(16384)
+            except socket.timeout:
+                break
+            if not chunk:
+                break
+            buf += chunk
+        head, _, body = buf.partition(b"\r\n\r\n")
+        if b" 200 " not in head.split(b"\r\n", 1)[0]:
+            return None
+        j = json.loads(body.decode("utf-8", "replace"))
+        if not j.get("success") or not j.get("ip"):
+            return None
+        cc = j.get("country_code") or ""
+        return {"c": COUNTRY_RU.get(cc, j.get("country") or ""),
+                "f": (j.get("flag") or {}).get("emoji", ""),
+                "ct": j.get("city") or "", "ip": j["ip"]}
+    except Exception:
+        return None
+    finally:
+        for x in (ss, s):
+            if x:
+                try:
+                    x.close()
+                except Exception:
+                    pass
+
+
 # ----------------------------------------------------------------------------- этап 2: реальный тест
 
 class PortPool:
@@ -1534,6 +1592,8 @@ def deep_test(srv, binary, engine, pool, budget, debug, dbg_counter):
             if ok:
                 srv["ping"] = round(dur * 1000)
                 srv["yt"] = yt_check(local_port, deadline)
+                # честная геолокация: страна/город по выходному IP туннеля
+                srv["exit"] = exit_geo(local_port, deadline)
     except Exception:
         ok = False
     finally:
@@ -1980,9 +2040,8 @@ def main():
             f"пропало {len(died)}",
         ]
         ctry = Counter(
-            ((geo.get(s["host"]) or {}).get("f", "") + " "
-             + (geo.get(s["host"]) or {}).get("c", "")).strip()
-            for s in group if (geo.get(s["host"]) or {}).get("c"))
+            (eff_geo(s).get("f", "") + " " + eff_geo(s).get("c", "")).strip()
+            for s in group if eff_geo(s).get("c"))
         if ctry:
             tops = sorted(ctry.items(), key=lambda kv: -kv[1])
             line = " · ".join(f"{name} ×{n}" for name, n in tops[:12])
@@ -2027,10 +2086,16 @@ def main():
     log(f"[i] Динамика: умерло {len(died)}, новых {len(fresh)} "
         f"({len(prev_hosts)} → {len(cur_hosts)})")
 
+    def eff_geo(s):
+        """Гео сервера для имён/сортировки/счётчиков: реальный выход
+        туннеля (deep-этап, ipwho.is через туннель) или, если выход
+        определить не удалось, гео-база по адресу сервера."""
+        return s.get("exit") or geo.get(s["host"]) or {}
+
     # сортировка: страны по алфавиту (по русскому названию), внутри — по городу
     def sort_key(s):
-        g = geo.get(s["host"]) or {}
-        return (g.get("c") or "яя", g.get("ct") or "", s["host"], s["port"])
+        eg = eff_geo(s)
+        return (eg.get("c") or "яя", eg.get("ct") or "", s["host"], s["port"])
 
     white.sort(key=sort_key)
     black.sort(key=sort_key)
@@ -2102,9 +2167,8 @@ def main():
         "proto_white": Counter(s["proto"] for s in white if s["proto"]),
         "proto_black": Counter(s["proto"] for s in black if s["proto"]),
         "countries": Counter(
-            ((geo.get(s["host"]) or {}).get("f", "") + " "
-             + (geo.get(s["host"]) or {}).get("c", "")).strip()
-            for s in alive if (geo.get(s["host"]) or {}).get("c")),
+            (eff_geo(s).get("f", "") + " " + eff_geo(s).get("c", "")).strip()
+            for s in alive if eff_geo(s).get("c")),
         "died": len(died), "fresh": len(fresh),
         "prev_alive": len(prev_hosts), "first_run": first_run,
         "yt_clean": sum(1 for s in alive if s.get("yt") == "clean"),
