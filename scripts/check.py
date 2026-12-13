@@ -281,14 +281,13 @@ def auto_config(nodes, remarks, description=None):
                        observatory=True)
 
 
-def plural(n, forms):
-    """Склонение: 1 сервер, 2 сервера, 5 серверов."""
-    n10, n100 = n % 10, n % 100
-    if n10 == 1 and n100 != 11:
-        return forms[0]
-    if 2 <= n10 <= 4 and not 12 <= n100 <= 14:
-        return forms[1]
-    return forms[2]
+def sub_description(msk):
+    """Описание подписки под именем профиля (meta.serverDescription —
+    официальный механизм Happ, см. examples-of-links-and-parameters):
+    когда обновилась, период и расшифровка ✨. Больше в подписке ничего
+    нет: страны и динамика серверов (+N/-M) живут в README репозитория."""
+    return (f"♻️ обновлено {msk} МСК · обновление каждые 3 часа · "
+            "✨ = YouTube без рекламы")
 
 
 def numbered_names(group):
@@ -301,28 +300,25 @@ def numbered_names(group):
     return names
 
 
-def json_subscription(group, title, msk):
-    """JSON-массив подписки: [авто-выбор со всеми серверами, сервер, ...].
+def json_subscription(group, name, msk):
+    """JSON-массив подписки: [профиль подписки, сервер, сервер, ...].
 
-    В имени авто-выбора — только число серверов; время обновления и
-    «автообновление каждые 3 ч» лежат в описании (meta.serverDescription),
-    как зелёная строка в списках ссылок.
+    Первый элемент — сам профиль подписки («DangerVPN 🚀»): внутри все
+    серверы группы и живой балансировщик. Имя профиля — remarks,
+    описание под именем — meta.serverDescription (sub_description).
+    Дальше — те же серверы по одному.
     """
     nodes = auto_nodes(group)
     entries = []
     if nodes:
-        entries.append(auto_config(
-            nodes,
-            f"⚡ {title} — {len(nodes)} "
-            f"{plural(len(nodes), ('сервер', 'сервера', 'серверов'))}",
-            description=f"♻️ автообновление каждые 3 ч · "
-                        f"обновлено {msk} МСК"))
-    for s, name in zip(group, numbered_names(group)):
+        entries.append(auto_config(nodes, name,
+                                   description=sub_description(msk)))
+    for s, srv_name in zip(group, numbered_names(group)):
         o = json_outbound(s["out"])
         if o:
-            # ✨-серверам вместо технической строки — расшифровка значка
-            desc = ("✨ = YouTube без рекламы" if "✨" in name else None)
-            entries.append(json_config([dict(o, tag="proxy")], name,
+            # ✨-серверам — расшифровка значка в описании под именем
+            desc = ("✨ = YouTube без рекламы" if "✨" in srv_name else None)
+            entries.append(json_config([dict(o, tag="proxy")], srv_name,
                                        ONE_ROUTING, description=desc))
     return entries
 
@@ -1964,16 +1960,18 @@ def main():
     # --- подписки ---
     #
     # sub / white / black — JSON-массивы (см. json_subscription): первым
-    # элементом «⚡ Авто-выбор» — конфиг со всеми серверами подписки и живым
-    # балансировщиком, за ним по конфигу на каждый сервер. В имени
-    # авто-выбора — время обновления по МСК.
+    # элементом профиль «DangerVPN 🚀» — конфиг со всеми серверами подписки
+    # и живым балансировщиком, за ним по конфигу на каждый сервер. Имя и
+    # описание (время обновления по МСК, «обновление каждые 3 часа»,
+    # расшифровка ✨) — у первого профиля (remarks + meta.serverDescription).
     # sub_plain.txt / white_plain.txt / black_plain.txt (+ *_base64.txt) —
     # те же серверы списком ссылок. В списке ссылок живой балансировщик
     # невозможен, поэтому первой там идёт «⚡ Авто-выбор» — сервер с лучшим
-    # пингом прогона (за границей), перед ним — инфо-строки: время
-    # обновления по МСК и расшифровка значка ✨ (YouTube без рекламы), а в
-    # самом начале — заголовки profile-title/announce (название и описание
-    # подписки для клиента, см. prof_meta).
+    # пингом прогона (за границей). Название и описание подписки — в
+    # заголовках profile-title/announce в начале файла (см. prof_meta);
+    # в описании только время обновления, период и расшифровка ✨ — страны
+    # и динамика серверов (+N/-M) лежат в README репозитория, в подписке
+    # их нет.
     msk = time.strftime("%d.%m.%Y %H:%M", time.gmtime(time.time() + 3 * 3600))
 
     def auto_uri_for(group):
@@ -1997,29 +1995,21 @@ def main():
                  if best.get("ping") else "⚡ Авто-выбор")
         return set_uri_name(best["uri"], label)
 
-    def prof_meta(brand, group):
-        """Служебные заголовки подписки (Happ, v2rayNG, Hiddify, Streisand):
-        название, период обновления и описание. raw.githubusercontent —
-        статический хост и не отдаёт HTTP-заголовки profile-title/announce,
-        поэтому клиенты читают их из комментариев в теле текстовой
-        подписки; в base64-варианте они оказываются внутри кода."""
+    def prof_meta(brand):
+        """Служебные заголовки текстовой подписки (Happ, v2rayNG, Hiddify,
+        Streisand): название и описание. raw.githubusercontent — статический
+        хост и не отдаёт HTTP-заголовки profile-title/announce, поэтому
+        клиенты читают их из комментариев в теле текстовой подписки; в
+        base64-варианте они оказываются внутри кода. В описании — только
+        время обновления, период и расшифровка ✨ (sub_description)."""
         def b64(s):
             return base64.b64encode(s.encode()).decode("ascii")
-        if first_run:
-            dyn = "первый прогон"
-        else:
-            dyn = f"новых +{len(fresh)}, умерло {len(died)}"
-        announce = (
-            f"♻️ {brand} · обновлено {msk} МСК · серверов {len(group)} "
-            f"({dyn}) · обновляется автоматически каждые 3 часа. "
-            "⚡ Авто-выбор — сервер с лучшим пингом прогона, "
-            "✨ = YouTube без рекламы.")
         return "\n".join([
-            f"#profile-title: base64:{b64('♻️ ' + brand)}",
+            f"#profile-title: base64:{b64(brand)}",
             "#profile-update-interval: 3",
             "#profile-web-page-url: "
             "https://github.com/dangerden41k/vpn-checker",
-            "#announce: base64:" + b64(announce),
+            "#announce: base64:" + b64(sub_description(msk)),
         ])
 
     def write_subs(name, group, brand):
@@ -2028,33 +2018,12 @@ def main():
         # (set_uri_name знает, куда имя писать: fragment или внутрь base64)
         srv_uris = [set_uri_name(s["uri"], n) if n != s["name"] else s["uri"]
                     for s, n in zip(group, numbered_names(group))]
-        # инфо-строки: время обновления и расшифровка ✨ — те же, что в
-        # имени авто-выбора основной подписки; дальше — счёт серверов с
-        # динамикой и список стран (видны прямо в клиенте как псевдо-серверы)
-        info = [
-            f"vless://info@127.0.0.1:1?security=none&encryption=none"
-            f"#♻️ {brand} · обновлено {msk} МСК",
-            "vless://info@127.0.0.1:2?security=none&encryption=none"
-            "#✨ = YouTube без рекламы",
-            "vless://info@127.0.0.1:3?security=none&encryption=none"
-            f"#📊 Серверов: {len(group)} · появилось {len(fresh)} · "
-            f"пропало {len(died)}",
-        ]
-        ctry = Counter(
-            (eff_geo(s).get("f", "") + " " + eff_geo(s).get("c", "")).strip()
-            for s in group if eff_geo(s).get("c"))
-        if ctry:
-            tops = sorted(ctry.items(), key=lambda kv: -kv[1])
-            line = " · ".join(f"{name} ×{n}" for name, n in tops[:12])
-            hidden = len(tops) - 12
-            if hidden > 0:
-                line += f" · ещё {hidden}"
-            info.append(
-                "vless://info@127.0.0.1:4?security=none&encryption=none"
-                f"#🌍 Страны: {line}")
+        # никаких псевдо-серверов с инфо-строками: в клиенте только
+        # настоящие серверы; время обновления и расшифровка ✨ — в описании
+        # подписки (announce), страны и динамика (+N/-M) — в README
         auto = auto_uri_for(group)
-        uris = info + ([auto] if auto else []) + srv_uris
-        plain = prof_meta(brand, group) + "\n\n" + "\n".join(uris) + "\n"
+        uris = ([auto] if auto else []) + srv_uris
+        plain = prof_meta(brand) + "\n\n" + "\n".join(uris) + "\n"
         with open(os.path.join(args.out_dir, name + "_plain.txt"), "w",
                   encoding="utf-8") as f:
             f.write(plain)
@@ -2066,9 +2035,8 @@ def main():
 
     # --- динамика: кто умер и кто появился с прошлого прогона ---
     # state.json хранит хосты живого набора с прошлого раза; разница
-    # попадает в README (блок «Последний прогон») и в инфо-строки подписки,
-    # а смена набора и есть «замена умерших». Считаем ДО записи подписок:
-    # и announce, и инфо-строки используют эти числа.
+    # попадает в README (блок «Последний прогон»), а смена набора и есть
+    # «замена умерших». Считаем ДО записи подписок.
     state_path = os.path.join(args.out_dir, "state.json")
     prev_hosts, first_run = set(), True
     if os.path.exists(state_path):
@@ -2106,15 +2074,15 @@ def main():
         relabel(s, "black", i, geo)
     # общий sub: сначала весь «Белый», за ним «ЧС» — обе группы уже отсортированы
     alive[:] = white + black
-    write_subs("sub", alive, "DangerVPN")
-    write_subs("white", white, "DangerVPN БС")
-    write_subs("black", black, "DangerVPN ЧС")
+    write_subs("sub", alive, "DangerVPN 🚀")
+    write_subs("white", white, "DangerVPN БС 🤍")
+    write_subs("black", black, "DangerVPN ЧС 🖤")
 
-    for fname, group, title in (
-            ("sub", alive, "Авто-выбор"),
-            ("white", white, "Авто-выбор БС 🤍"),
-            ("black", black, "Авто-выбор ЧС 🖤")):
-        entries = json_subscription(group, title, msk)
+    for fname, group, name in (
+            ("sub", alive, "DangerVPN 🚀"),
+            ("white", white, "DangerVPN БС 🤍"),
+            ("black", black, "DangerVPN ЧС 🖤")):
+        entries = json_subscription(group, name, msk)
         with open(os.path.join(args.out_dir, fname), "w",
                   encoding="utf-8") as f:
             # компактно: подписка качается клиентом с ограничением по времени
@@ -2126,17 +2094,18 @@ def main():
     # запасной вариант: только авто-выбор, одним конфигом (та же нода, что
     # первым элементом лежит в подписке)
     wrote_auto = []
-    for fname, group, title in (
-            ("sub_auto", alive, "Авто-выбор"),
-            ("white_auto", white, "Авто-выбор БС 🤍"),
-            ("black_auto", black, "Авто-выбор ЧС 🖤")):
+    for fname, group, name in (
+            ("sub_auto", alive, "DangerVPN 🚀"),
+            ("white_auto", white, "DangerVPN БС 🤍"),
+            ("black_auto", black, "DangerVPN ЧС 🖤")):
         nodes = auto_nodes(group)
         if not nodes:
             log(f"[!] {fname}: нет подходящих серверов — файл не обновлён")
             continue
         with open(os.path.join(args.out_dir, fname), "w",
                   encoding="utf-8") as f:
-            json.dump(auto_config(nodes, f"⚡ {title} — все серверы"),
+            json.dump(auto_config(nodes, name,
+                                  description=sub_description(msk)),
                       f, ensure_ascii=False, indent=1)
         wrote_auto.append(f"{fname} ({len(nodes)})")
     if wrote_auto:
