@@ -1507,9 +1507,10 @@ def exit_geo(local_port, deadline):
         if not j.get("success") or not j.get("ip"):
             return None
         cc = j.get("country_code") or ""
+        city = j.get("city") or ""
         return {"c": COUNTRY_RU.get(cc, j.get("country") or ""),
                 "f": (j.get("flag") or {}).get("emoji", ""),
-                "ct": j.get("city") or "", "ip": j["ip"]}
+                "ct": CITY_RU.get(city, city), "ip": j["ip"]}
     except Exception:
         return None
     finally:
