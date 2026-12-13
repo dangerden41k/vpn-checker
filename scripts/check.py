@@ -297,31 +297,17 @@ def auto_config(nodes, remarks, description=None):
 
 
 def sub_description(msk):
-    """Описание подписки под именем профиля (meta.serverDescription —
-    официальный механизм Happ, см. examples-of-links-and-parameters):
-    когда обновилась, период и расшифровка ✨. Больше в подписке ничего
-    нет: страны и динамика серверов (+N/-M) живут в README репозитория."""
-    return (f"♻️ обновлено {msk} МСК · обновление каждые 3 часа · "
-            "✨ = YouTube без рекламы")
+    """Описание JSON-подписки (meta.serverDescription) — то же, что в
+    текстовых подписках: см. announce_text."""
+    return announce_text(msk)
 
 
 def announce_text(msk, kind="sub"):
-    """Описание текстовой подписки (#announce) — короткие строки с значками,
-    как у крупных сервисов. Строки по ~40 символов: клиент центрирует их и
-    показывает под названием. Только то, что правда для списка ссылок:
-    первый в списке — ОДИН самый быстрый сервер, а не авто-выбор."""
-    lines = [f"♻️ Обновлено {msk} МСК",
-             "🔄 Проверка серверов каждые 3 часа",
-             "🌍 Все рабочие серверы в одном списке",
-             "⚡ Первый в списке — самый быстрый",
-             "✨ — YouTube без рекламы"]
-    if kind == "white":
-        lines.append("🤍 Для блокировок и белых списков")
-    elif kind == "black":
-        lines.append("🖤 Для обычного интернета (Wi-Fi, LTE)")
-    else:
-        lines.append("🤍 БС — блокировки · 🖤 ЧС — обычный интернет")
-    return "\n".join(lines)
+    """Описание подписки (#announce и meta.serverDescription) — три строки,
+    одинаковые во всех подписках (kind оставлен для совместимости вызовов)."""
+    return "\n".join([f"♻️ Обновлено {msk} МСК",
+                      "🔄 Проверка серверов каждые 3 часа",
+                      "✨ — YouTube без рекламы"])
 
 
 def numbered_names(group):
@@ -2027,8 +2013,7 @@ def main():
         best = min(cands, key=lambda s: s.get("ping") or 10 ** 9)
         # это ОДИН сервер, а не авто-выбор: живой балансировщик есть только
         # в JSON-подписках (sub/white/black), в списке ссылок его не бывает
-        label = (f"⚡ Быстрый сервер — лучший пинг {best['ping']} ms"
-                 if best.get("ping") else "⚡ Быстрый сервер")
+        label = "⚡ Авто-выбор"
         return set_uri_name(best["uri"], label)
 
     def prof_meta(brand, kind="sub"):
