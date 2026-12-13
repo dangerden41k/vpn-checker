@@ -1,4 +1,10 @@
 {
+ "api": {
+  "services": [
+   "StatsService"
+  ],
+  "tag": "api"
+ },
  "burstObservatory": {
   "pingConfig": {
    "destination": "http://cp.cloudflare.com/generate_204",
@@ -42,6 +48,15 @@
    "protocol": "http",
    "settings": {},
    "tag": "http-in"
+  },
+  {
+   "listen": "127.0.0.1",
+   "port": 15490,
+   "protocol": "dokodemo-door",
+   "settings": {
+    "address": "127.0.0.1"
+   },
+   "tag": "api"
   }
  ],
  "log": {
@@ -49,37 +64,6 @@
  },
  "meta": null,
  "outbounds": [
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "storage-finland.peregrine-sub.net",
-      "port": 25353,
-      "users": [
-       {
-        "id": "53a44f0c-a480-4042-802c-92e796ed77c9",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "storage-finland.peregrine-sub.net",
-     "fingerprint": "chrome",
-     "publicKey": "lH7B4gcnVi_gqxrFNDu35miNZ39Q67RppTnHnHJfgUY",
-     "shortId": "664b92f5168dd1b4",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
-   "tag": "auto-node-1"
-  },
   {
    "protocol": "vless",
    "settings": {
@@ -109,18 +93,18 @@
      "spiderX": "/"
     }
    },
-   "tag": "auto-node-2"
+   "tag": "auto-node-1"
   },
   {
    "protocol": "vless",
    "settings": {
     "vnext": [
      {
-      "address": "mediakz-1cdn.cdcult.ru",
-      "port": 443,
+      "address": "storage-finland.peregrine-sub.net",
+      "port": 25353,
       "users": [
        {
-        "id": "2af842e7-67c2-4a83-bf5a-b15562c2432e",
+        "id": "53a44f0c-a480-4042-802c-92e796ed77c9",
         "encryption": "none",
         "flow": "xtls-rprx-vision"
        }
@@ -132,12 +116,46 @@
     "network": "tcp",
     "security": "reality",
     "realitySettings": {
-     "serverName": "mediakz-1cdn.cdcult.ru",
-     "fingerprint": "firefox",
-     "publicKey": "7CXK1PD8zAqU4jAD2hn4CyaLWQOutA76_WR3tdwQQno",
-     "shortId": "",
+     "serverName": "storage-finland.peregrine-sub.net",
+     "fingerprint": "chrome",
+     "publicKey": "lH7B4gcnVi_gqxrFNDu35miNZ39Q67RppTnHnHJfgUY",
+     "shortId": "664b92f5168dd1b4",
      "show": false,
      "spiderX": "/"
+    }
+   },
+   "tag": "auto-node-2"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "us10.h1cloud.net",
+      "port": 25336,
+      "users": [
+       {
+        "id": "eb49d7c0-b97f-470a-86eb-323587467980",
+        "encryption": "none",
+        "flow": null
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "grpc",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "cdn-us.floweb.club",
+     "fingerprint": "chrome",
+     "publicKey": "thpva6AKawoGN-yTuPIf4X2coLyJgUFNEc68wVPhCE0",
+     "shortId": "d5f229ca5b84385c",
+     "show": false,
+     "spiderX": "/"
+    },
+    "grpcSettings": {
+     "serviceName": "assets"
     }
    },
    "tag": "auto-node-3"
@@ -147,11 +165,11 @@
    "settings": {
     "vnext": [
      {
-      "address": "at-117-epqf.onemoretry.ru",
+      "address": "sashvedete.xinkali.site",
       "port": 443,
       "users": [
        {
-        "id": "1a8cc0eb-42e0-4ab1-a75a-1a94e387acb0",
+        "id": "9345b461-15bb-4df7-b838-39131b97c06c",
         "encryption": "none",
         "flow": "xtls-rprx-vision"
        }
@@ -163,10 +181,10 @@
     "network": "tcp",
     "security": "reality",
     "realitySettings": {
-     "serverName": "at-117-epqf.onemoretry.ru",
+     "serverName": "sashvedete.xinkali.site",
      "fingerprint": "firefox",
-     "publicKey": "zs4J6sB1VXt5rm_s1LZ2zUOZ7KdpKwIlWfR2X-b49ko",
-     "shortId": "506bdc9705d0c5d5",
+     "publicKey": "g1SW5jxKO4WAu9zOdeQnl2HrrBAQAdnuLeHbOeKtqD8",
+     "shortId": "",
      "show": false,
      "spiderX": "/"
     }
@@ -209,11 +227,11 @@
    "settings": {
     "vnext": [
      {
-      "address": "ne1101d.kubservice.icu",
+      "address": "mediakz-1cdn.cdcult.ru",
       "port": 443,
       "users": [
        {
-        "id": "976db602-15ce-4bdf-a87b-eaaedd280856",
+        "id": "2af842e7-67c2-4a83-bf5a-b15562c2432e",
         "encryption": "none",
         "flow": "xtls-rprx-vision"
        }
@@ -225,46 +243,15 @@
     "network": "tcp",
     "security": "reality",
     "realitySettings": {
-     "serverName": "ne1101d.kubservice.icu",
-     "fingerprint": "chrome",
-     "publicKey": "z-TKWOWgZLfzQ-wNdwXQqVwaUgCmbchM2Xtrk1NGynU",
+     "serverName": "mediakz-1cdn.cdcult.ru",
+     "fingerprint": "firefox",
+     "publicKey": "7CXK1PD8zAqU4jAD2hn4CyaLWQOutA76_WR3tdwQQno",
      "shortId": "",
      "show": false,
      "spiderX": "/"
     }
    },
    "tag": "auto-node-6"
-  },
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "sashvedete.xinkali.site",
-      "port": 443,
-      "users": [
-       {
-        "id": "9345b461-15bb-4df7-b838-39131b97c06c",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "sashvedete.xinkali.site",
-     "fingerprint": "firefox",
-     "publicKey": "g1SW5jxKO4WAu9zOdeQnl2HrrBAQAdnuLeHbOeKtqD8",
-     "shortId": "",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
-   "tag": "auto-node-7"
   },
   {
    "protocol": "freedom",
@@ -275,6 +262,20 @@
    "tag": "block"
   }
  ],
+ "policy": {
+  "levels": {
+   "0": {
+    "statsUserUplink": true,
+    "statsUserDownlink": true
+   }
+  },
+  "system": {
+   "statsInboundUplink": true,
+   "statsInboundDownlink": true,
+   "statsOutboundUplink": true,
+   "statsOutboundDownlink": true
+  }
+ },
  "remarks": "⚡ Авто-выбор БС 🤍 — все серверы",
  "routing": {
   "domainStrategy": "AsIs",
@@ -303,6 +304,13 @@
    }
   ],
   "rules": [
+   {
+    "type": "field",
+    "inboundTag": [
+     "api"
+    ],
+    "outboundTag": "api"
+   },
    {
     "type": "field",
     "outboundTag": "direct",
@@ -346,5 +354,6 @@
     "network": "tcp,udp"
    }
   ]
- }
+ },
+ "stats": {}
 }
