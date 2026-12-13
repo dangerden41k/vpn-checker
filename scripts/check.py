@@ -1910,7 +1910,9 @@ def main():
     # те же серверы списком ссылок. В списке ссылок живой балансировщик
     # невозможен, поэтому первой там идёт «⚡ Авто-выбор» — сервер с лучшим
     # пингом прогона (за границей), перед ним — инфо-строки: время
-    # обновления по МСК и расшифровка значка ✨ (YouTube без рекламы).
+    # обновления по МСК и расшифровка значка ✨ (YouTube без рекламы), а в
+    # самом начале — заголовки profile-title/announce (название и описание
+    # подписки для клиента, см. prof_meta).
     msk = time.strftime("%d.%m.%Y %H:%M", time.gmtime(time.time() + 3 * 3600))
 
     def auto_uri_for(group):
@@ -1934,6 +1936,25 @@ def main():
                  if best.get("ping") else "⚡ Авто-выбор")
         return set_uri_name(best["uri"], label)
 
+    def prof_meta(brand):
+        """Служебные заголовки подписки (Happ, v2rayNG, Hiddify, Streisand):
+        название, период обновления и описание. raw.githubusercontent —
+        статический хост и не отдаёт HTTP-заголовки profile-title/announce,
+        поэтому клиенты читают их из комментариев в теле текстовой
+        подписки; в base64-варианте они оказываются внутри кода."""
+        def b64(s):
+            return base64.b64encode(s.encode()).decode("ascii")
+        return "\n".join([
+            f"#profile-title: base64:{b64('♻️ ' + brand)}",
+            "#profile-update-interval: 3",
+            "#profile-web-page-url: "
+            "https://github.com/dangerden41k/vpn-checker",
+            f"#announce: base64:{b64(
+                f'♻️ {brand} · обновляется автоматически каждые 3 часа. '
+                '⚡ Авто-выбор — сервер с лучшим пингом прогона, '
+                '✨ = YouTube без рекламы.')}",
+        ])
+
     def write_subs(name, group, brand):
         # одинаковые имена внутри одного файла различаем номером:
         # «🇩🇪 Германия — Франкфурт», «… — Франкфурт 2», «… — Франкфурт 3»
@@ -1950,7 +1971,7 @@ def main():
         ]
         auto = auto_uri_for(group)
         uris = info + ([auto] if auto else []) + srv_uris
-        plain = "\n".join(uris) + "\n"
+        plain = prof_meta(brand) + "\n\n" + "\n".join(uris) + "\n"
         with open(os.path.join(args.out_dir, name + "_plain.txt"), "w",
                   encoding="utf-8") as f:
             f.write(plain)
