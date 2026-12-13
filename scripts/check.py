@@ -2148,14 +2148,13 @@ def main():
     write_report(report_path, stats)
 
     # Публичный README: обновляем только блок «Последний прогон» между
-    # маркерами stats:start/stats:end — статические разделы (какие ссылки,
-    # что такое Белый/ЧС) лежат в репозитории и правятся руками.
+    # маркерами stats:start/stats:end; блок живёт в самом низу README,
+    # статические разделы (какие ссылки, что такое Белый/ЧС) лежат выше
+    # и правятся руками.
     def write_readme(path, st):
-        ctry = sorted(st["countries"].items(), key=lambda kv: -kv[1])
-        line = " · ".join(name for name, _ in ctry[:14])
-        hidden = len(ctry) - 14
-        if hidden > 0:
-            line += f" · ещё {hidden}"
+        # все страны — полной таблицей: страна и сколько её серверов
+        ctry = sorted(st["countries"].items(), key=lambda kv: (-kv[1], kv[0]))
+        rows = "\n".join(f"| {name} | {n} |" for name, n in ctry)
         if st["first_run"]:
             dyn = "первый прогон"
         else:
@@ -2167,8 +2166,11 @@ def main():
             f"- 🕒 {st['time']} МСК · серверов в подписке **{st['final']}** "
             f"({dyn})",
             f"- 🤍 «Белый»: **{st['white']}** · 🖤 «ЧС»: **{st['black']}**",
-            f"- 🌍 Страны ({len(ctry)}): {line}",
             f"- ✨ YouTube без рекламы: **{st['yt_clean']}**",
+            "",
+            "| Страна | Серверов |",
+            "| --- | --- |",
+            rows,
             "",
             "Расклад по источникам и отбраковке — в приватном репозитории "
             "отчёта и в артефакте stats_report прогона Actions.",
@@ -2182,11 +2184,8 @@ def main():
         else:
             text = ("# DangerVPN 🚀\n\nАвтоматическая VPN-подписка: серверы "
                     "проверяются сами каждые 3 часа.\n")
-        pos = text.find("\n## ")
-        if pos == -1:
-            text = text.rstrip("\n") + "\n\n" + block + "\n"
-        else:
-            text = text[:pos] + "\n" + block + "\n" + text[pos:]
+        # блок «Последний прогон» — в самом низу README
+        text = text.rstrip("\n") + "\n\n" + block + "\n"
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
 
