@@ -1936,7 +1936,7 @@ def main():
                  if best.get("ping") else "⚡ Авто-выбор")
         return set_uri_name(best["uri"], label)
 
-    def prof_meta(brand):
+    def prof_meta(brand, group):
         """Служебные заголовки подписки (Happ, v2rayNG, Hiddify, Streisand):
         название, период обновления и описание. raw.githubusercontent —
         статический хост и не отдаёт HTTP-заголовки profile-title/announce,
@@ -1944,8 +1944,13 @@ def main():
         подписки; в base64-варианте они оказываются внутри кода."""
         def b64(s):
             return base64.b64encode(s.encode()).decode("ascii")
+        if first_run:
+            dyn = "первый прогон"
+        else:
+            dyn = f"новых +{len(fresh)}, умерло {len(died)}"
         announce = (
-            f"♻️ {brand} · обновляется автоматически каждые 3 часа. "
+            f"♻️ {brand} · обновлено {msk} МСК · серверов {len(group)} "
+            f"({dyn}) · обновляется автоматически каждые 3 часа. "
             "⚡ Авто-выбор — сервер с лучшим пингом прогона, "
             "✨ = YouTube без рекламы.")
         return "\n".join([
@@ -1963,16 +1968,33 @@ def main():
         srv_uris = [set_uri_name(s["uri"], n) if n != s["name"] else s["uri"]
                     for s, n in zip(group, numbered_names(group))]
         # инфо-строки: время обновления и расшифровка ✨ — те же, что в
-        # имени авто-выбора основной подписки
+        # имени авто-выбора основной подписки; дальше — счёт серверов с
+        # динамикой и список стран (видны прямо в клиенте как псевдо-серверы)
         info = [
             f"vless://info@127.0.0.1:1?security=none&encryption=none"
             f"#♻️ {brand} · обновлено {msk} МСК",
             "vless://info@127.0.0.1:2?security=none&encryption=none"
             "#✨ = YouTube без рекламы",
+            "vless://info@127.0.0.1:3?security=none&encryption=none"
+            f"#📊 Серверов: {len(group)} · появилось {len(fresh)} · "
+            f"пропало {len(died)}",
         ]
+        ctry = Counter(
+            ((geo.get(s["host"]) or {}).get("f", "") + " "
+             + (geo.get(s["host"]) or {}).get("c", "")).strip()
+            for s in group if (geo.get(s["host"]) or {}).get("c"))
+        if ctry:
+            tops = sorted(ctry.items(), key=lambda kv: -kv[1])
+            line = " · ".join(f"{name} ×{n}" for name, n in tops[:12])
+            hidden = len(tops) - 12
+            if hidden > 0:
+                line += f" · ещё {hidden}"
+            info.append(
+                "vless://info@127.0.0.1:4?security=none&encryption=none"
+                f"#🌍 Страны: {line}")
         auto = auto_uri_for(group)
         uris = info + ([auto] if auto else []) + srv_uris
-        plain = prof_meta(brand) + "\n\n" + "\n".join(uris) + "\n"
+        plain = prof_meta(brand, group) + "\n\n" + "\n".join(uris) + "\n"
         with open(os.path.join(args.out_dir, name + "_plain.txt"), "w",
                   encoding="utf-8") as f:
             f.write(plain)
@@ -1981,6 +2003,29 @@ def main():
             f.write(base64.b64encode(plain.encode()).decode("ascii"))
 
     os.makedirs(args.out_dir, exist_ok=True)
+
+    # --- динамика: кто умер и кто появился с прошлого прогона ---
+    # state.json хранит хосты живого набора с прошлого раза; разница
+    # попадает в README (блок «Последний прогон») и в инфо-строки подписки,
+    # а смена набора и есть «замена умерших». Считаем ДО записи подписок:
+    # и announce, и инфо-строки используют эти числа.
+    state_path = os.path.join(args.out_dir, "state.json")
+    prev_hosts, first_run = set(), True
+    if os.path.exists(state_path):
+        try:
+            with open(state_path, encoding="utf-8") as f:
+                prev_hosts = set(json.load(f).get("hosts") or [])
+                first_run = False
+        except Exception:
+            prev_hosts, first_run = set(), True
+    cur_hosts = {s["host"] for s in alive}
+    died = prev_hosts - cur_hosts
+    fresh = cur_hosts - prev_hosts
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump({"hosts": sorted(cur_hosts),
+                   "t": time.strftime("%Y-%m-%d %H:%M", time.gmtime())}, f)
+    log(f"[i] Динамика: умерло {len(died)}, новых {len(fresh)} "
+        f"({len(prev_hosts)} → {len(cur_hosts)})")
 
     # сортировка: страны по алфавиту (по русскому названию), внутри — по городу
     def sort_key(s):
@@ -2036,28 +2081,7 @@ def main():
         "серверов), sub_auto/white_auto/black_auto, *_plain.txt, "
         "*_base64.txt, dropped.txt; внутренний отчёт: stats_report.md")
 
-    # --- динамика: кто умер и кто появился с прошлого прогона ---
-    # state.json хранит хосты живого набора с прошлого раза; разница
-    # попадает в README, а смена набора и есть «замена умерших».
-    state_path = os.path.join(args.out_dir, "state.json")
-    prev_hosts, first_run = set(), True
-    if os.path.exists(state_path):
-        try:
-            with open(state_path, encoding="utf-8") as f:
-                prev_hosts = set(json.load(f).get("hosts") or [])
-                first_run = False
-        except Exception:
-            prev_hosts, first_run = set(), True
-    cur_hosts = {s["host"] for s in alive}
-    died = prev_hosts - cur_hosts
-    fresh = cur_hosts - prev_hosts
-    with open(state_path, "w", encoding="utf-8") as f:
-        json.dump({"hosts": sorted(cur_hosts),
-                   "t": time.strftime("%Y-%m-%d %H:%M", time.gmtime())}, f)
-    log(f"[i] Динамика: умерло {len(died)}, новых {len(fresh)} "
-        f"({len(prev_hosts)} → {len(cur_hosts)})")
-
-    # --- статистика в README ---
+    # --- статистика: приватный отчёт + блок «Последний прогон» в README ---
     src_stats = {}
     for s in servers:
         t, a = src_stats.get(s["src"], (0, 0))
@@ -2087,7 +2111,54 @@ def main():
     }
     report_path = os.path.join(args.out_dir, args.report)
     write_report(report_path, stats)
+
+    # Публичный README: обновляем только блок «Последний прогон» между
+    # маркерами stats:start/stats:end — статические разделы (какие ссылки,
+    # что такое Белый/ЧС) лежат в репозитории и правятся руками.
+    def write_readme(path, st):
+        ctry = sorted(st["countries"].items(), key=lambda kv: -kv[1])
+        line = " · ".join(name for name, _ in ctry[:14])
+        hidden = len(ctry) - 14
+        if hidden > 0:
+            line += f" · ещё {hidden}"
+        if st["first_run"]:
+            dyn = "первый прогон"
+        else:
+            dyn = f"появилось новых **+{st['fresh']}**, пропало **{st['died']}**"
+        block = "\n".join([
+            "<!-- stats:start -->",
+            "## 📊 Последний прогон",
+            "",
+            f"- 🕒 {st['time']} МСК · серверов в подписке **{st['final']}** "
+            f"({dyn})",
+            f"- 🤍 «Белый»: **{st['white']}** · 🖤 «ЧС»: **{st['black']}**",
+            f"- 🌍 Страны ({len(ctry)}): {line}",
+            f"- ✨ YouTube без рекламы: **{st['yt_clean']}**",
+            "",
+            "Расклад по источникам и отбраковке — в приватном репозитории "
+            "отчёта и в артефакте stats_report прогона Actions.",
+            "<!-- stats:end -->",
+        ])
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            text = re.sub(r"<!-- stats:start -->.*?<!-- stats:end -->\n?",
+                          "", text, flags=re.S)
+        else:
+            text = ("# DangerVPN 🚀\n\nАвтоматическая VPN-подписка: серверы "
+                    "проверяются сами каждые 3 часа.\n")
+        pos = text.find("\n## ")
+        if pos == -1:
+            text = text.rstrip("\n") + "\n\n" + block + "\n"
+        else:
+            text = text[:pos] + "\n" + block + "\n" + text[pos:]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    readme_path = os.path.join(args.out_dir, "README.md")
+    write_readme(readme_path, stats)
     log(f"[i] Внутренний отчёт: {report_path} (уходит в приватный репозиторий)")
+    log(f"[i] README: обновлён блок «Последний прогон» ({readme_path})")
     log(f"[i] Готово за {time.time() - t_start:.0f}s")
 
 
