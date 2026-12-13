@@ -177,10 +177,11 @@ def json_outbound(o):
     """Outbound проверки в виде, который клиент заведомо загружает.
 
     Возвращает None, если сервер в этот набор не входит (shadowsocks, vmess,
-    транспорт без TLS и т. п.). Значения — из outbound'а, которым сервер
-    прошёл проверку; меняется только оформление.
+    транспорт без TLS и т. п., а также серверы без outbound вообще —
+    пережившие только по открытому порту). Значения — из outbound'а, которым
+    сервер прошёл проверку; меняется только оформление.
     """
-    if o.get("protocol") not in ("vless", "trojan"):
+    if not o or o.get("protocol") not in ("vless", "trojan"):
         return None
     st = o.get("streamSettings") or {}
     net = st.get("network") or "tcp"
@@ -263,7 +264,7 @@ def json_config(outs, remarks, routing, description=None, observatory=False):
 
 def auto_nodes(group):
     """Серверы группы, годные для JSON, — от лучшего пинга к худшему."""
-    nodes = [(s, json_outbound(s["out"])) for s in group]
+    nodes = [(s, json_outbound(s.get("out"))) for s in group]
     nodes = [(s, o) for s, o in nodes if o]
     nodes.sort(key=lambda so: (so[0].get("ping") is None,
                                so[0].get("ping") or 0))
@@ -314,7 +315,7 @@ def json_subscription(group, name, msk):
         entries.append(auto_config(nodes, name,
                                    description=sub_description(msk)))
     for s, srv_name in zip(group, numbered_names(group)):
-        o = json_outbound(s["out"])
+        o = json_outbound(s.get("out"))
         if o:
             # ✨-серверам — расшифровка значка в описании под именем
             desc = ("✨ = YouTube без рекламы" if "✨" in srv_name else None)
