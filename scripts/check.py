@@ -51,7 +51,7 @@ import time
 import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 vpn-checker/1.0"
 
@@ -705,9 +705,203 @@ def b64d(s):
 
 # ----------------------------------------------------------------------------- сеть: скачивание
 
+def outbound_uri(o):
+    """Outbound из JSON-подписки -> ссылка vless:// / vmess:// / trojan:// /
+    ss://. Понимает оба формата: Xray-core (protocol/settings/streamSettings,
+    как у HavenVPN на workers.dev) и sing-box (type/tls/transport)."""
+    if "protocol" in o:  # Xray-core
+        proto = (o.get("protocol") or "").lower()
+        st = o.get("settings") or {}
+        ss = o.get("streamSettings") or {}
+        net = (ss.get("network") or "tcp").lower()
+        sec = (ss.get("security") or "none").lower()
+        addr = port = uid = flow = password = method = None
+        if proto in ("vless", "vmess"):
+            v = (st.get("vnext") or [{}])[0]
+            addr, port = v.get("address"), v.get("port")
+            u = (v.get("users") or [{}])[0]
+            uid, flow = u.get("id"), u.get("flow")
+        elif proto in ("trojan", "shadowsocks"):
+            s = (st.get("servers") or [{}])[0]
+            addr, port = s.get("address"), s.get("port")
+            password = s.get("password")
+            method = s.get("method")
+        else:
+            return None
+        if not addr or not port:
+            return None
+        q = {}
+        tls_s = ss.get("tlsSettings") or {}
+        real_s = ss.get("realitySettings") or {}
+        if sec == "reality":
+            q["security"] = "reality"
+            for k, src in (("pbk", "publicKey"), ("sid", "shortId"),
+                           ("sni", "serverName"), ("fp", "fingerprint")):
+                if real_s.get(src):
+                    q[k] = real_s[src]
+        elif sec == "tls":
+            q["security"] = "tls"
+            if tls_s.get("serverName"):
+                q["sni"] = tls_s["serverName"]
+            if tls_s.get("alpn"):
+                q["alpn"] = ",".join(tls_s["alpn"])
+            if tls_s.get("fingerprint"):
+                q["fp"] = tls_s["fingerprint"]
+            if tls_s.get("allowInsecure"):
+                q["allowInsecure"] = "1"
+        for k, src in (("path", "path"), ("host", "host")):
+            if net == "ws" and (ss.get("wsSettings") or {}).get(src):
+                v = (ss["wsSettings"].get("headers") or {}).get("Host") \
+                    if src == "host" else ss["wsSettings"].get("path")
+                if v:
+                    q[k] = v[0] if isinstance(v, list) else v
+        if net == "grpc" and (ss.get("grpcSettings") or {}).get("serviceName"):
+            q["type"], q["serviceName"] = "grpc", \
+                ss["grpcSettings"]["serviceName"]
+        elif net == "httpupgrade":
+            hu = ss.get("httpupgradeSettings") or {}
+            q["type"] = "httpupgrade"
+            if hu.get("path"):
+                q["path"] = hu["path"]
+            if hu.get("host"):
+                q["host"] = hu["host"]
+        else:
+            q.setdefault("type", "tcp" if net in ("tcp", "") else net)
+        tag = o.get("tag") or f"{addr}:{port}"
+        if proto == "vless":
+            q.setdefault("encryption", "none")
+            if flow:
+                q["flow"] = flow
+            return f"vless://{uid}@{addr}:{port}?{urlencode(q)}#{quote(tag)}"
+        if proto == "vmess":
+            v = {"v": "2", "ps": tag, "add": str(addr), "port": str(port),
+                 "id": uid, "aid": "0", "scy": "auto",
+                 "net": q.get("type", "tcp"), "type": "none",
+                 "host": q.get("host", ""), "path": q.get("path", ""),
+                 "tls": "tls" if q.get("security") else "",
+                 "sni": q.get("sni", ""), "fp": q.get("fp", ""),
+                 "alpn": q.get("alpn", "")}
+            return "vmess://" + base64.b64encode(
+                json.dumps(v, ensure_ascii=False).encode()).decode()
+        if proto == "trojan":
+            return (f"trojan://{quote(password or '')}@{addr}:{port}?"
+                    f"{urlencode(q)}#{quote(tag)}")
+        userinfo = base64.urlsafe_b64encode(
+            f"{method}:{password}".encode()).decode().rstrip("=")
+        return f"ss://{userinfo}@{addr}:{port}#{quote(tag)}"
+
+    # sing-box
+    t = (o.get("type") or "").lower()
+    host, port = o.get("server"), o.get("server_port")
+    if not host or not port or \
+            t not in ("vless", "vmess", "trojan", "shadowsocks"):
+        return None
+    tag = o.get("tag") or f"{host}:{port}"
+    tls, tr = o.get("tls") or {}, o.get("transport") or {}
+    q = {}
+    if tls.get("enabled"):
+        real = tls.get("reality") or {}
+        if real.get("enabled"):
+            q["security"] = "reality"
+            if real.get("public_key"):
+                q["pbk"] = real["public_key"]
+            if real.get("short_id"):
+                q["sid"] = real["short_id"]
+        else:
+            q["security"] = "tls"
+        if tls.get("server_name"):
+            q["sni"] = tls["server_name"]
+        if tls.get("alpn"):
+            q["alpn"] = ",".join(tls["alpn"])
+        ut = tls.get("utls") or {}
+        if ut.get("fingerprint"):
+            q["fp"] = ut["fingerprint"]
+        if tls.get("insecure"):
+            q["allowInsecure"] = "1"
+    tt = tr.get("type")
+    if tt in ("ws", "http", "httpupgrade"):
+        q["type"] = "httpupgrade" if tt == "httpupgrade" else \
+            ("http" if tt == "http" else "ws")
+        if tr.get("path"):
+            q["path"] = tr["path"]
+        hs = (tr.get("headers") or {}).get("Host")
+        if isinstance(hs, list):
+            hs = hs[0] if hs else None
+        if hs:
+            q["host"] = hs
+    elif tt == "grpc":
+        q["type"] = "grpc"
+        if tr.get("service_name"):
+            q["serviceName"] = tr["service_name"]
+    else:
+        q.setdefault("type", "tcp")
+    if t == "vless":
+        q.setdefault("encryption", "none")
+        if o.get("flow"):
+            q["flow"] = o["flow"]
+        return (f"vless://{o.get('uuid')}@{host}:{port}?"
+                f"{urlencode(q)}#{quote(tag)}")
+    if t == "vmess":
+        v = {"v": "2", "ps": tag, "add": str(host), "port": str(port),
+             "id": o.get("uuid"), "aid": str(o.get("alter_id", 0) or 0),
+             "scy": o.get("cipher") or "auto", "net": q.get("type", "tcp"),
+             "type": "none", "host": q.get("host", ""),
+             "path": q.get("path", ""),
+             "tls": "tls" if q.get("security") else "",
+             "sni": q.get("sni", ""), "fp": q.get("fp", ""),
+             "alpn": q.get("alpn", "")}
+        return "vmess://" + base64.b64encode(
+            json.dumps(v, ensure_ascii=False).encode()).decode()
+    if t == "trojan":
+        return (f"trojan://{quote(o.get('password') or '')}@{host}:{port}?"
+                f"{urlencode(q)}#{quote(tag)}")
+    userinfo = base64.urlsafe_b64encode(
+        f"{o.get('method')}:{o.get('password')}".encode()).decode().rstrip("=")
+    return f"ss://{userinfo}@{host}:{port}#{quote(tag)}"
+
+
+SB_SKIP_TYPES = {"selector", "urltest", "direct", "block", "dns",
+                 "socks", "http"}
+XRAY_SKIP_PROTOCOLS = {"freedom", "blackhole", "dns", "loopback",
+                       "wireguard", "socks", "http"}
+
+
+def json_links(body):
+    """JSON-подписка (Xray-core или sing-box, массив или один объект) ->
+    список ссылок."""
+    try:
+        data = json.loads(body)
+    except Exception:
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    out = []
+    for cfg in data if isinstance(data, list) else []:
+        obs = cfg.get("outbounds") if isinstance(cfg, dict) else None
+        if not isinstance(obs, list):
+            continue
+        for ob in obs:
+            if not isinstance(ob, dict):
+                continue
+            if (ob.get("type") or "").lower() in SB_SKIP_TYPES:
+                continue
+            if (ob.get("protocol") or "").lower() in XRAY_SKIP_PROTOCOLS:
+                continue
+            u = outbound_uri(ob)
+            if u:
+                out.append(u)
+    return out
+
+
 def links_from_body(body):
     """Тело подписки (plain или base64) -> список ссылок."""
     body = body.strip().lstrip("\ufeff")
+    # JSON-подписка (HavenVPN workers.dev отдаёт Xray-core JSON) -> сами
+    # собираем ссылки из outbound'ов
+    if body[:1] in "[{":
+        sb = json_links(body)
+        if sb:
+            return sb
     # Целый файл в base64? (нет "://" в начале, но есть после декодирования)
     if body and "://" not in body[:4096]:
         dec = b64d(body)
