@@ -142,14 +142,22 @@ JSON_POLICY = {"levels": {"0": {"statsUserUplink": True,
 ONE_ROUTING = {"domainStrategy": "AsIs", "rules": [API_RULE] + DIRECT_RULES}
 AUTO_ROUTING = {
     "domainStrategy": "AsIs",
-    # балансировщик leastLoad: из живых нод держит самую быструю
+    # балансировщик leastLoad: из живых нод держит самую быструю.
+    # maxRTT — потолок, выше которого нода считается негодной. Замер идёт
+    # с самого устройства и включает установку соединения (TCP + REALITY/TLS
+    # + запрос), поэтому с телефона в мобильной сети он легко превышает
+    # 1200 мс даже у рабочих серверов. Когда негодными оказываются ВСЕ,
+    # балансировщик уходит в fallbackTag — один-единственный сервер: именно
+    # так «авто-выбор» превращался в «один сервер». Потолок равен таймауту
+    # пробы (4 с): годной считается любая нода, которая вообще ответила.
     "balancers": [{
         "fallbackTag": "auto-node-1",
         "selector": ["auto-node-"],
         "strategy": {"type": "leastLoad",
                      "settings": {"baselines": ["150ms", "300ms", "500ms",
-                                                "800ms", "1200ms"],
-                                  "expected": 1, "maxRTT": "1200ms",
+                                                "800ms", "1200ms", "2000ms",
+                                                "3000ms"],
+                                  "expected": 1, "maxRTT": "4000ms",
                                   "tolerance": 0.02}},
         "tag": "balancer-auto-all"}],
     "rules": [API_RULE] + DIRECT_RULES + [
@@ -178,8 +186,12 @@ def json_outbound(o):
 
     Возвращает None, если сервер в этот набор не входит (shadowsocks, vmess,
     транспорт без TLS и т. п., а также серверы без outbound вообще —
-    пережившие только по открытому порту). Значения — из outbound'а, которым
-    сервер прошёл проверку; меняется только оформление.
+    пережившие только по открытому порту, и vless с шифрованием
+    mlkem768x25519plus: клиент Happ такой encryption может не знать и
+    отвергнуть профиль целиком, а подставить вместо него "none" нельзя —
+    сервер его не примет). Такие серверы остаются в текстовых списках.
+    Значения — из outbound'а, которым сервер прошёл проверку; меняется
+    только оформление.
     """
     if not o or o.get("protocol") not in ("vless", "trojan"):
         return None
@@ -193,6 +205,8 @@ def json_outbound(o):
             return None
         v = o["settings"]["vnext"][0]
         user = v["users"][0]
+        if (user.get("encryption") or "none").lower() != "none":
+            return None  # vless encryption (mlkem…): в JSON не публикуем
         addr = v["address"]
         settings = {"vnext": [{"address": addr, "port": v["port"],
                                "users": [{"id": user["id"],
@@ -392,7 +406,7 @@ def classify(srv):
 # ---------------------------------------------------------------------------
 # Геолокация IP (ipwho.is — открытый API сервиса ipwhois.io, без ключа).
 # Результаты кешируются в ip_cache.json: у API лимит ~10k запросов/мес,
-# а проверка ходит каждые 2 часа. Свежими считаем записи младше 14 дней.
+# а проверка ходит каждые 3 часа. Свежими считаем записи младше 14 дней.
 # ---------------------------------------------------------------------------
 
 GEO_API = "https://ipwho.is/{ip}"
@@ -1791,8 +1805,8 @@ def main():
     t_start = time.time()
 
     # --- источники ---
-    # формат строки: URL или URL :: Имя (имя попадает в лог и README,
-    # сам URL нигде не печатается — репозиторий публичный)
+    # формат строки: URL или URL :: Имя (имя попадает только во внутренний
+    # отчёт stats_report.md, сам URL нигде не печатается — репо публичный)
     sources, src_names = [], []
     with open(args.sources, encoding="utf-8") as f:
         for ln in f:
@@ -1992,8 +2006,10 @@ def main():
         if not cands:
             return None
         best = min(cands, key=lambda s: s.get("ping") or 10 ** 9)
-        label = (f"⚡ Авто-выбор — лучший пинг {best['ping']} ms"
-                 if best.get("ping") else "⚡ Авто-выбор")
+        # это ОДИН сервер, а не авто-выбор: живой балансировщик есть только
+        # в JSON-подписках (sub/white/black), в списке ссылок его не бывает
+        label = (f"⚡ Быстрый сервер — лучший пинг {best['ping']} ms"
+                 if best.get("ping") else "⚡ Быстрый сервер")
         return set_uri_name(best["uri"], label)
 
     def prof_meta(brand):
