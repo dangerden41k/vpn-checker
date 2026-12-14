@@ -296,10 +296,19 @@ def auto_config(nodes, remarks, description=None):
                        observatory=True)
 
 
+AUTO_NAME = "Авто-Выбор"
+
+
 def sub_description(msk):
-    """Описание JSON-подписки (meta.serverDescription) — то же, что в
-    текстовых подписках: см. announce_text."""
-    return announce_text(msk)
+    """Строка под именем сервера в JSON-подписке (meta.serverDescription).
+
+    Happ показывает под именем сервера не больше 30 символов (остальное
+    обрезается многоточием), поэтому здесь только время обновления:
+    «♻️ Обновлено 14.12 12:00 МСК». Полное описание из трёх строк
+    (announce_text) бывает только в текстовых подписках: там оно идёт
+    в #announce, а JSON-подписке заголовки для профиля взять негде."""
+    short = msk[:5] + msk[10:] if len(msk) >= 16 else msk  # без года
+    return f"♻️ Обновлено {short} МСК"
 
 
 def announce_text(msk, kind="sub"):
@@ -323,15 +332,17 @@ def numbered_names(group):
 def json_subscription(group, name, msk):
     """JSON-массив подписки: [профиль подписки, сервер, сервер, ...].
 
-    Первый элемент — сам профиль подписки («DangerVPN 🚀»): внутри все
-    серверы группы и живой балансировщик. Имя профиля — remarks,
-    описание под именем — meta.serverDescription (sub_description).
+    Первый элемент — авто-выбор («Авто-Выбор»): внутри все серверы группы
+    и живой балансировщик. Имя — remarks, строка под именем —
+    meta.serverDescription (sub_description). Название самой подписки
+    в Happ для JSON задаётся ссылкой (#DangerVPN после адреса) или
+    переименованием в приложении: из файла его не передать.
     Дальше — те же серверы по одному.
     """
     nodes = auto_nodes(group)
     entries = []
     if nodes:
-        entries.append(auto_config(nodes, name,
+        entries.append(auto_config(nodes, AUTO_NAME,
                                    description=sub_description(msk)))
     for s, srv_name in zip(group, numbered_names(group)):
         o = json_outbound(s.get("out"))
@@ -2125,7 +2136,7 @@ def main():
             continue
         with open(os.path.join(args.out_dir, fname), "w",
                   encoding="utf-8") as f:
-            json.dump(auto_config(nodes, name,
+            json.dump(auto_config(nodes, AUTO_NAME,
                                   description=sub_description(msk)),
                       f, ensure_ascii=False, indent=1)
         wrote_auto.append(f"{fname} ({len(nodes)})")
