@@ -280,8 +280,13 @@ def auto_nodes(group):
     """Серверы группы, годные для JSON, — от лучшего пинга к худшему."""
     nodes = [(s, json_outbound(s.get("out"))) for s in group]
     nodes = [(s, o) for s, o in nodes if o]
-    nodes.sort(key=lambda so: (so[0].get("ping") is None,
+    nodes.sort(key=lambda so: (so[0].get("ru") is False,
+                               so[0].get("ping") is None,
                                so[0].get("ping") or 0))
+    # «не виден из РФ» в авто-выбор не берём, пока годных хватает
+    seen_ru = [so for so in nodes if so[0].get("ru") is not False]
+    if len(seen_ru) >= AUTO_MIN_RU_OK:
+        nodes = seen_ru
     return nodes
 
 
@@ -1716,6 +1721,206 @@ def write_report(path, stats):
         f.write(render_stats(stats) + "\n")
 
 
+
+# ----------------------------------------------------------------------------- виден ли сервер из России
+
+CH_API = "https://check-host.net"
+AUTO_MIN_RU_OK = 25   # не выкидывать «не виден из РФ» из авто-выбора, если годных меньше
+
+
+def ru_probe(servers, budget=480.0, workers=4):
+    """Мягкая проверка «достучится ли до сервера российский узел».
+
+    Проверка серверов идёт с машины GitHub за рубежом, а часть серверов
+    режется на стороне РФ (блокировки по IP). check-host.net открыто даёт
+    TCP-проверку с российских узлов (Москва и др.): спрашиваем, открывается
+    ли порт оттуда. s["ru"] = True (виден), False (не виден ни одному из
+    узлов) или None (не проверен). Это НЕ замена туннель-теста и не гарантия
+    (датацентр ≠ мобильный оператор), поэтому серверы не удаляются: «не виден»
+    только уходит в конец и не попадает в авто-выбор, пока есть из чего
+    выбирать. Любая ошибка API = «не знаем», подписка не страдает.
+    Возвращает {"probed","ok","bad","nodes"} или None.
+    """
+    t0 = time.time()
+    hdr = {"Accept": "application/json", "User-Agent": UA}
+
+    def jget(path):
+        req = urllib.request.Request(CH_API + path, headers=hdr)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.loads(r.read().decode("utf-8", "replace"))
+
+    try:
+        nodes = jget("/nodes/hosts").get("nodes") or {}
+    except Exception as e:
+        log(f"[i] RU-проверка: узлы check-host недоступны ({type(e).__name__}) — пропуск")
+        return None
+    ru_nodes = sorted(n for n, v in nodes.items()
+                      if str((v.get("location") or [""])[0]).lower() == "ru")[:3]
+    if not ru_nodes:
+        log("[i] RU-проверка: российских узлов у check-host нет — пропуск")
+        return None
+
+    # одна проверка на (host, port); быстрые серверы — первыми
+    order, seen = [], set()
+    for s in sorted(servers, key=lambda x: (x.get("ping") is None,
+                                            x.get("ping") or 0)):
+        k = (s["host"], s["port"])
+        if k not in seen:
+            seen.add(k)
+            order.append(k)
+
+    lock = threading.Lock()
+    state = {"last": 0.0, "errs": 0}
+    abort = threading.Event()
+
+    def throttle():
+        with lock:
+            wait = state["last"] + 0.6 - time.time()
+            state["last"] = max(time.time(), state["last"] + 0.6)
+        if wait > 0:
+            time.sleep(wait)
+
+    def probe(key):
+        if abort.is_set() or time.time() - t0 > budget:
+            return key, None
+        host, port = key
+        hp = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+        try:
+            throttle()
+            r = jget("/check-tcp?host=" + quote(hp, safe="[]:")
+                     + "".join("&node=" + n for n in ru_nodes))
+            rid = r.get("request_id")
+            if not r.get("ok") or not rid:
+                raise ValueError("нет request_id")
+            res = {}
+            for _ in range(8):
+                time.sleep(2.5)
+                res = jget("/check-result/" + rid)
+                if all(res.get(n) is not None for n in ru_nodes):
+                    break
+            ok = bad = 0
+            for n in ru_nodes:
+                v = res.get(n)
+                first = v[0] if isinstance(v, list) and v else None
+                if isinstance(first, dict):
+                    if "time" in first:
+                        ok += 1
+                    elif "error" in first:
+                        bad += 1
+            with lock:
+                state["errs"] = 0
+            if ok:
+                return key, True
+            if bad >= min(2, len(ru_nodes)):
+                return key, False
+            return key, None
+        except Exception:
+            with lock:
+                state["errs"] += 1
+                if state["errs"] >= 8:
+                    abort.set()
+            return key, None
+
+    verdict = {}
+    with ThreadPoolExecutor(workers) as ex:
+        for k, v in ex.map(probe, order):
+            verdict[k] = v
+    ok = bad = 0
+    for s in servers:
+        v = verdict.get((s["host"], s["port"]))
+        s["ru"] = v
+    for v in verdict.values():
+        if v is True:
+            ok += 1
+        elif v is False:
+            bad += 1
+    probed = ok + bad
+    log(f"[i] RU-проверка ({', '.join(n.split('.')[0] for n in ru_nodes)}): "
+        f"проверено {probed} из {len(order)}, виден из РФ {ok}, "
+        f"не виден {bad}"
+        + (" (остановлена: ошибки API)" if abort.is_set() else "")
+        + f" · {time.time() - t0:.0f}s")
+    if abort.is_set() and probed == 0:
+        return None
+    return {"probed": probed, "ok": ok, "bad": bad, "nodes": ru_nodes,
+            "total": len(order)}
+
+
+def mask_link(ln):
+    """Ссылка для отчёта об ошибках: без логина/UUID, не длиннее ~110 знаков."""
+    scheme = ln.split("://", 1)[0] if "://" in ln else ""
+    if scheme.lower() in ("vmess", "ssr"):
+        return f"{scheme}://… ({len(ln)} симв.)"
+    return re.sub(r"//[^@/\s]+@", "//***@", ln)[:110]
+
+
+def write_sources_report(path, ctx):
+    """sources_report.md — для человека: какой источник что дал и что не
+    разобралось. Лежит в ветке data-cache рядом с sources.txt (там же его
+    и правят: # в начале строки отключает источник)."""
+    names, n = ctx["names"], len(ctx["names"])
+    ru = ctx.get("ru")
+    head = ("| # | Источник | Скачано | Не разобрано | Уникальных | "
+            "Живых | Порт закрыт | Туннель не прошёл |")
+    sep = "| --- | --- | --- | --- | --- | --- | --- | --- |"
+    if ru:
+        head += " Виден из РФ |"
+        sep += " --- |"
+    head += " Статус |"
+    sep += " --- |"
+    lines = [f"# Отчёт по источникам — {ctx['time']} МСК", "",
+             "**Как убрать источник:** открой `sources.txt` в этой ветке "
+             "(кнопка ✏️), поставь `#` в начале его строки, сохрани — со "
+             "следующего прогона источник не используется. Чтобы вернуть — "
+             "убери `#`.", "",
+             f"Всего скачано ссылок: **{ctx['links']}**, уникальных "
+             f"серверов: **{ctx['unique']}**, в подписке: "
+             f"**{ctx['final']}**, не разобрано: **{ctx['bad']}**.", "",
+             head, sep]
+    for i in range(n):
+        dl = ctx["src_counts"][i] if i < len(ctx["src_counts"]) else 0
+        uniq, alive_n = ctx["src_stats"].get(i, (0, 0))
+        dp = ctx["drop_port_by"].get(i, 0)
+        dd = ctx["drop_deep_by"].get(i, 0)
+        nm = names[i] or f"источник #{i + 1}"
+        if dl == 0:
+            status = "⚠️ не скачался"
+        elif uniq and alive_n / uniq < 0.05:
+            status = "🪦 почти всё мёртвое"
+        elif alive_n == 0:
+            status = "🔁 всё уже есть в других"
+        else:
+            status = "✅"
+        row = (f"| {i + 1} | {nm} | {dl} | {ctx['bad_by'].get(i, 0)} | "
+               f"{uniq} | {alive_n} | {dp} | {dd} |")
+        if ru:
+            row += f" {ctx['ru_by'].get(i, 0)} |"
+        lines.append(row + f" {status} |")
+    lines += ["", "«Уникальных» — серверы, которые источник принёс первым "
+              "(дубли из других источников записаны на первый).", ""]
+    if ru:
+        lines += [f"**Виден из РФ:** проверено {ru['probed']} из "
+                  f"{ru['total']} (узлы check-host: "
+                  f"{', '.join(x.split('.')[0] for x in ru['nodes'])}); "
+                  f"виден {ru['ok']}, не виден {ru['bad']}. Это TCP-проверка "
+                  "с датацентра, не гарантия для мобильных сетей.", ""]
+    bs = ctx["bad_samples"]
+    lines += ["## Не разобрано", ""]
+    if not bs:
+        lines += ["Всё разобралось ✅", ""]
+    else:
+        lines += [f"Показаны первые {len(bs)} из {ctx['bad']}.", ""]
+        for src, txt in bs:
+            nm = names[src] if src < n and names[src] else f"#{src + 1}"
+            lines.append(f"- {nm}: `{txt}`")
+        lines.append("")
+    lines += ["## Не попали в подписку", "",
+              "Построчный список (причина · протокол · адрес · источник) — "
+              "в файле `dropped.txt` рядом.", ""]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 # ----------------------------------------------------------------------------- watchdog
 
 def watchdog_main(args):
@@ -1871,10 +2076,14 @@ def main():
 
     # --- парсинг + дедуп ---
     servers, seen, bad = [], set(), 0
+    bad_by, bad_samples = Counter(), []
     for src, ln in raw_links:
         srv = parse_link(ln)
         if not srv:
             bad += 1
+            bad_by[src] += 1
+            if len(bad_samples) < 60:
+                bad_samples.append((src, mask_link(ln)))
             continue
         if args.limit and len(seen) >= args.limit:
             break
@@ -1953,6 +2162,14 @@ def main():
     log(f"[i] Итог в подписке: {len(alive)} серверов "
         f"(реальный тест: {deep_ok}, только порт: {len(port_only)})")
 
+    # --- виден ли из России (мягко: сбой = «не знаем», ничего не удаляем) ---
+    ru_stats = None
+    if os.environ.get("RU_PROBE", "1") != "0" and alive:
+        try:
+            ru_stats = ru_probe(alive)
+        except Exception as e:
+            log(f"[!] RU-проверка упала, пропускаю: {type(e).__name__}: {e}")
+
     # --- кто не попал в подписку (локальный отчёт; в публичный репозиторий
     #     НЕ публикуется — в логах только счётчики) ---
     drop_port = drop_deep = 0
@@ -2017,6 +2234,7 @@ def main():
         """
         cands = [s for s in group
                  if json_outbound(s.get("out")) and s.get("ping")]
+        cands = [s for s in cands if s.get("ru") is not False] or cands
         if not cands:
             cands = [s for s in group if s.get("ping")] or list(group)
         if not cands:
@@ -2174,9 +2392,31 @@ def main():
         "died": len(died), "fresh": len(fresh),
         "prev_alive": len(prev_hosts), "first_run": first_run,
         "yt_clean": sum(1 for s in alive if s.get("yt") == "clean"),
+        "ru": ru_stats,
     }
     report_path = os.path.join(args.out_dir, args.report)
     write_report(report_path, stats)
+
+    drop_port_by, drop_deep_by, ru_by = Counter(), Counter(), Counter()
+    for s in servers:
+        if s["alive"]:
+            if s.get("ru") is True:
+                ru_by[s["src"]] += 1
+        elif not s.get("port_ok"):
+            drop_port_by[s["src"]] += 1
+        else:
+            drop_deep_by[s["src"]] += 1
+    try:
+        write_sources_report(
+            os.path.join(args.out_dir, "sources_report.md"),
+            {"time": stats["time"], "names": src_names,
+             "src_counts": src_counts, "src_stats": src_stats,
+             "links": len(raw_links), "unique": len(servers),
+             "final": len(alive), "bad": bad, "bad_by": bad_by,
+             "bad_samples": bad_samples, "drop_port_by": drop_port_by,
+             "drop_deep_by": drop_deep_by, "ru": ru_stats, "ru_by": ru_by})
+    except Exception as e:
+        log(f"[!] sources_report.md не записан: {type(e).__name__}: {e}")
 
     # Публичный README: обновляем только блок «Последний прогон» между
     # маркерами stats:start/stats:end; блок живёт в самом низу README,
@@ -2198,13 +2438,16 @@ def main():
             f"({dyn})",
             f"- 🤍 «Белый»: **{st['white']}** · 🖤 «ЧС»: **{st['black']}**",
             f"- ✨ YouTube без рекламы: **{st['yt_clean']}**",
+        ] + ([f"- 🇷🇺 Виден с российских узлов: **{st['ru']['ok']}** из "
+              f"{st['ru']['probed']} проверенных"] if st.get("ru") else []) + [
             "",
             "| Страна | Серверов |",
             "| --- | --- |",
             rows,
             "",
-            "Расклад по источникам и отбраковке — в приватном репозитории "
-            "отчёта и в артефакте stats_report прогона Actions.",
+            "Расклад по источникам, нераспознанные ссылки и отбраковка — в "
+            "[sources_report.md](https://github.com/dangerden41k/vpn-checker/"
+            "blob/data-cache/sources_report.md) (ветка data-cache).",
             "<!-- stats:end -->",
         ])
         if os.path.exists(path):

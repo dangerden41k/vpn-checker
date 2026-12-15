@@ -88,12 +88,14 @@ jobs:
         run: |
           git fetch -q origin data-cache 2>/dev/null || true
           OK=""
-          if [ -n "$SOURCES_LIST" ]; then
+          # приоритет у ветки data-cache: sources.txt там правят руками
+          # (# в начале строки отключает источник), секрет — запасной
+          if git show FETCH_HEAD:sources.txt > sources.txt 2>/dev/null; then
+            echo "[i] источники: из служебной ветки data-cache"
+            OK=1
+          elif [ -n "$SOURCES_LIST" ]; then
             printf '%s\n' "$SOURCES_LIST" > sources.txt
             echo "[i] источники: из секрета"
-            OK=1
-          elif git show FETCH_HEAD:sources.txt > sources.txt 2>/dev/null; then
-            echo "[i] источники: из служебной ветки data-cache"
             OK=1
           fi
           [ -n "$OK" ] || { echo "::error::Нет ни секрета SOURCES_LIST, ни ветки data-cache с sources.txt"; exit 1; }
@@ -161,10 +163,18 @@ jobs:
           git clone -q --depth 1 --branch data-cache \
             "https://x-access-token:${GH_TOKEN}@github.com/dangerden41k/vpn-checker.git" /tmp/dc 2>/dev/null || exit 0
           cp state.json /tmp/dc/state.json
+          # отчёт по источникам и список отбракованных — туда же, где
+          # sources.txt: смотреть и править в одном месте
+          for f in sources_report.md dropped.txt; do
+            [ -f "$f" ] && cp "$f" "/tmp/dc/$f"
+          done
           cd /tmp/dc
           git config user.name "dangervpn-bot"
           git config user.email "dangervpn-bot@users.noreply.github.com"
           git add state.json
+          for f in sources_report.md dropped.txt; do
+            [ -f "$f" ] && git add "$f"
+          done
           git diff --cached --quiet || git commit -m "state: $(date -u '+%Y-%m-%d %H:%M UTC')"
           git push -q origin data-cache || true
 
