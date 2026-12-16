@@ -293,6 +293,49 @@ def pick_score(s):
     return sc
 
 
+BEST_N = 250          # сколько лучших серверов идёт в основные подписки
+BEST_PER_CITY = 8     # не больше стольких с одного города (не 82 Амстердама)
+AUTO_MAX = 60         # в балансировщик авто-выбора — только лучшие
+
+
+def select_best(servers, n=BEST_N, per_city=BEST_PER_CITY):
+    """Лучшие n серверов для основной подписки.
+
+    Оценка — pick_score (виден из РФ, давно живёт, быстрый) плюс бонус за ✨
+    и за серверы в России (для белых списков). Не больше per_city с одного
+    города, чтобы список не состоял из одного Амстердама; если из-за этого
+    не набирается n — добираем лучшими из оставшихся. Порядок исходного
+    списка сохраняется.
+    """
+    if len(servers) <= n:
+        return list(servers)
+
+    def score(s):
+        sc = pick_score(s)
+        if s.get("yt") == "clean":
+            sc += 10
+        if "Россия" in (s.get("name") or ""):
+            sc += 12
+        return sc
+
+    def city(s):
+        return re.sub(r"\s*✨\s*$", "", s.get("name") or "")
+
+    ranked = sorted(servers, key=lambda x: -score(x))
+    chosen, per = [], Counter()
+    for s in ranked:
+        if len(chosen) >= n:
+            break
+        if per[city(s)] < per_city:
+            per[city(s)] += 1
+            chosen.append(s)
+    if len(chosen) < n:
+        ids = {id(x) for x in chosen}
+        chosen += [s for s in ranked if id(s) not in ids][: n - len(chosen)]
+    keep = {id(x) for x in chosen}
+    return [s for s in servers if id(s) in keep]
+
+
 def auto_nodes(group):
     """Серверы группы, годные для JSON, — от лучшего пинга к худшему."""
     nodes = [(s, json_outbound(s.get("out"))) for s in group]
@@ -302,7 +345,7 @@ def auto_nodes(group):
     seen_ru = [so for so in nodes if so[0].get("ru") is not False]
     if len(seen_ru) >= AUTO_MIN_RU_OK:
         nodes = seen_ru
-    return nodes
+    return nodes[:AUTO_MAX]   # сотни нод телефону не по силам: только лучшие
 
 
 def auto_config(nodes, remarks, description=None):
@@ -451,6 +494,7 @@ GEO_MAX_AGE_DAYS = 14
 
 # Русские названия стран по ISO-коду (что не найдём — оставим английское из API)
 COUNTRY_RU = {
+    "Taiwan": "Тайвань",
     "AU": "Австралия", "AT": "Австрия", "AZ": "Азербайджан", "AL": "Албания",
     "DZ": "Алжир", "AR": "Аргентина", "AM": "Армения", "BS": "Багамы",
     "BD": "Бангладеш", "BY": "Беларусь", "BE": "Бельгия", "BG": "Болгария",
@@ -482,6 +526,7 @@ COUNTRY_RU = {
 # Города по английскому написанию (как отдаёт ipwhois). Чего нет в словаре —
 # останется по-английски, это не страшно.
 CITY_RU = {
+    "Tambaram": "Тамбарам",
     # Россия
     "Moscow": "Москва", "Saint Petersburg": "Санкт-Петербург",
     "St Petersburg": "Санкт-Петербург", "Novosibirsk": "Новосибирск",
@@ -627,7 +672,8 @@ def geo_lookup(hosts, cache_path):
         if not e or "ct" not in e or now - e["t"] >= GEO_MAX_AGE_DAYS * 86400:
             return True
         # запись с английским городом, полученная до lang=ru, — обновить
-        return bool(e.get("v") != 2 and re.search(r"[A-Za-z]", e.get("ct") or ""))
+        return bool(e.get("v") != 2 and re.search(
+            r"[A-Za-z]", (e.get("ct") or "") + (e.get("c") or "")))
 
     todo = [h for h in hosts if stale(h)]
     if todo:
@@ -1536,11 +1582,11 @@ def _yt_fetch(local_port, video, deadline):
 def yt_check(local_port, deadline):
     """YouTube через туннель: работает и без рекламы? -> (вердикт, страна).
 
-    Значок ✨ даём осторожно. Пустая выдача рекламы бывает и на «рекламных»
-    IP (замер по странице ролика шумный), поэтому опираемся на регион, в
-    котором YouTube сам видит этот IP (INNERTUBE_CONTEXT_GL): в России
-    реклама отключена. Регион известен и он не РФ — вердикт "geo", без
-    значка. Регион не определился — «чисто» подтверждаем вторым роликом.
+    Значок ✨ — только если YouTube сам видит IP сервера в России
+    (INNERTUBE_CONTEXT_GL = RU): там реклама отключена. Реклама в ответе
+    плеера на практике не видна ни на одном сервере, так что «чисто» само
+    по себе ничего не доказывает. Регион известен и он не РФ — вердикт
+    "geo", без значка; регион не определился — None.
     """
     st, gl = _yt_fetch(local_port, YT_VIDEOS[0], deadline)
     if st != "clean":
@@ -1551,12 +1597,9 @@ def yt_check(local_port, deadline):
         # YouTube определил регион, и это не Россия: «чисто» на этой странице
         # — случайность выдачи, а не отсутствие рекламы у пользователя
         return "geo", gl
-    st2, gl2 = _yt_fetch(local_port, YT_VIDEOS[1], deadline)
-    gl = gl or gl2
-    if st2 == "clean":
-        return "clean", gl
-    if st2 == "ads":
-        return "ads", gl
+    # регион не определился — доказательств нет: рекламу на странице ролика
+    # проверка не видит ни на одном сервере (по данным отчётов), поэтому
+    # «чисто» без региона значка не даёт
     return None, gl
 
 
@@ -2395,9 +2438,10 @@ def main():
                 continue
             dl = src_counts[i] if i < len(src_counts) else 0
             uniq, al = tot_by.get(i, 0), alive_by.get(i, 0)
-            dead = dl == 0 or (uniq >= 10 and al / uniq < 0.05)
+            dead = dl == 0 or (uniq >= 15 and al / uniq < 0.10)
             src_new[nm] = int(src_prev.get(nm, 0)) + 1 if dead else 0
-            if src_new[nm] >= SRC_DEAD_RUNS:
+            # локальные файлы (личные снимки) сами не отключаем
+            if src_new[nm] >= SRC_DEAD_RUNS and not sources[i].startswith("file:"):
                 to_disable.append(nm)
     dis_path = os.path.join(args.out_dir, "sources_disable.txt")
     if to_disable:
@@ -2564,14 +2608,23 @@ def main():
         relabel(s, "black", i, geo)
     # общий sub: сначала весь «Белый», за ним «ЧС» — обе группы уже отсортированы
     alive[:] = white + black
-    write_subs("sub", alive, "DangerVPN 🚀")
-    write_subs("white", white, "DangerVPN БС 🤍")
-    write_subs("black", black, "DangerVPN ЧС 🖤")
+    # основные подписки — лучшие BEST_N (иначе тысячи строк, 700+ КБ JSON и
+    # «Нидерланды — Амстердам 82»); все рабочие — отдельным списком all_*
+    featured = select_best(alive)
+    f_ids = {id(x) for x in featured}
+    f_white = [x for x in white if id(x) in f_ids]
+    f_black = [x for x in black if id(x) in f_ids]
+    log(f"[i] В основных подписках: {len(featured)} лучших из {len(alive)} "
+        f"рабочих (all_plain.txt / all_base64.txt — все)")
+    write_subs("sub", featured, "DangerVPN 🚀")
+    write_subs("white", f_white, "DangerVPN БС 🤍")
+    write_subs("black", f_black, "DangerVPN ЧС 🖤")
+    write_subs("all", alive, "DangerVPN · все серверы")
 
     for fname, group, name in (
-            ("sub", alive, "DangerVPN 🚀"),
-            ("white", white, "DangerVPN БС 🤍"),
-            ("black", black, "DangerVPN ЧС 🖤")):
+            ("sub", featured, "DangerVPN 🚀"),
+            ("white", f_white, "DangerVPN БС 🤍"),
+            ("black", f_black, "DangerVPN ЧС 🖤")):
         entries = json_subscription(group, name, msk)
         with open(os.path.join(args.out_dir, fname), "w",
                   encoding="utf-8") as f:
@@ -2585,9 +2638,9 @@ def main():
     # первым элементом лежит в подписке)
     wrote_auto = []
     for fname, group, name in (
-            ("sub_auto", alive, "DangerVPN 🚀"),
-            ("white_auto", white, "DangerVPN БС 🤍"),
-            ("black_auto", black, "DangerVPN ЧС 🖤")):
+            ("sub_auto", featured, "DangerVPN 🚀"),
+            ("white_auto", f_white, "DangerVPN БС 🤍"),
+            ("black_auto", f_black, "DangerVPN ЧС 🖤")):
         nodes = auto_nodes(group)
         if not nodes:
             log(f"[!] {fname}: нет подходящих серверов — файл не обновлён")
@@ -2633,6 +2686,7 @@ def main():
         "prev_alive": len(prev_hosts), "first_run": first_run,
         "yt_clean": sum(1 for s in alive if s.get("yt") == "clean"),
         "ru": ru_stats,
+        "featured": len(featured),
     }
     report_path = os.path.join(args.out_dir, args.report)
     write_report(report_path, stats)
@@ -2686,14 +2740,14 @@ def main():
             "<!-- stats:start -->",
             "## 📊 Последний прогон",
             "",
-            f"- 🕒 {st['time']} МСК · серверов в подписке **{st['final']}** "
-            f"({dyn})",
+            f"- 🕒 {st['time']} МСК · в основной подписке **{st['featured']}** "
+            f"лучших из **{st['final']}** рабочих ({dyn})",
             f"- 🤍 «Белый»: **{st['white']}** · 🖤 «ЧС»: **{st['black']}**",
             f"- ✨ YouTube без рекламы: **{st['yt_clean']}**",
         ] + ([f"- 🇷🇺 Виден с российских узлов: **{st['ru']['ok']}** из "
               f"{st['ru']['probed']} проверенных"] if st.get("ru") else []) + [
             "",
-            "| Страна | Серверов |",
+            "| Страна | Рабочих серверов |",
             "| --- | --- |",
             rows,
             "",

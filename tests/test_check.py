@@ -1,0 +1,208 @@
+"""Тесты логики check.py: без сети, на подставных данных. Запуск: pytest -q tests"""
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@pytest.fixture(scope="module")
+def c():
+    spec = importlib.util.spec_from_file_location(
+        "check", os.path.join(ROOT, "scripts", "check.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    import time
+    monkeypatch.setattr(time, "sleep", lambda x: None)
+
+
+# ---------------------------------------------------------------- YouTube
+def _page(gl="DE", ok=True, ads=False, sign=False):
+    h = ""
+    if gl:
+        h += '"INNERTUBE_CONTEXT_GL":"%s",' % gl
+    h += "ytInitialPlayerResponse = {"
+    h += '"playabilityStatus":{"status":"OK"},' if ok else '"status":"LOGIN_REQUIRED",'
+    if ads:
+        h += '"adPlacements":[{"adPlacementRenderer":{}}],'
+    if sign:
+        h += "Sign in to confirm you're not a bot"
+    return h.encode()
+
+
+@pytest.mark.parametrize("buf,exp", [
+    (_page("DE"), ("clean", "DE")),
+    (_page("DE", ads=True), ("ads", "DE")),   # реклама — массив, а не объект
+    (_page("US", sign=True), ("fail", "US")),
+    (_page("US", ok=False), ("fail", "US")),
+    (b"<html>consent</html>", (None, None)),
+])
+def test_yt_classify(c, buf, exp):
+    assert c._yt_classify(buf) == exp
+
+
+@pytest.mark.parametrize("fetched,exp", [
+    (("clean", "RU"), ("clean", "RU")),    # YouTube видит Россию -> ✨
+    (("clean", "DE"), ("geo", "DE")),      # регион известен и не РФ -> без значка
+    (("clean", None), (None, None)),       # региона нет -> доказательств нет
+    (("ads", "PL"), ("ads", "PL")),
+])
+def test_yt_check_rule(c, monkeypatch, fetched, exp):
+    monkeypatch.setattr(c, "_yt_fetch", lambda *a: fetched)
+    assert c.yt_check(0, 0) == exp
+
+
+# ---------------------------------------------------------------- оценка и отбор
+def test_pick_score_order(c):
+    blocked = {"ping": 40, "ru": False, "streak": 20, "mbps": 80}
+    good = {"ping": 220, "ru": True, "streak": 12, "mbps": 30}
+    newbie = {"ping": 90, "ru": None, "streak": 1, "mbps": None}
+    order = sorted([blocked, good, newbie], key=lambda s: -c.pick_score(s))
+    assert order == [good, newbie, blocked]   # «не виден из РФ» — всегда последний
+
+
+def _srv(i, city, **kw):
+    d = {"host": f"h{i}", "port": 443, "name": f"🇳🇱 Нидерланды — {city}",
+         "ping": 50, "streak": 1, "mbps": 10.0}
+    d.update(kw)
+    return d
+
+
+def test_select_best_caps_city_and_size(c):
+    pool = [_srv(i, "Амстердам") for i in range(100)]
+    pool += [_srv(1000 + i, f"Город{i}") for i in range(40)]
+    out = c.select_best(pool, n=50, per_city=8)
+    assert len(out) == 50
+    # 8 по лимиту + до 2 «доборов», когда других городов не хватает
+    assert sum(1 for s in out if "Амстердам" in s["name"]) <= 10
+    assert all(s in pool for s in out)
+    assert [s["host"] for s in out] == [s["host"] for s in pool if s in out]  # порядок сохранён
+
+
+def test_select_best_small_pool_untouched(c):
+    pool = [_srv(i, "Париж") for i in range(10)]
+    assert c.select_best(pool, n=250) == pool
+
+
+def test_select_best_prefers_ru_visible(c):
+    bad = [_srv(i, f"А{i}", ru=False) for i in range(30)]
+    good = [_srv(100 + i, f"Б{i}", ru=True) for i in range(30)]
+    out = c.select_best(bad + good, n=30, per_city=8)
+    assert {s["host"] for s in out} == {s["host"] for s in good}
+
+
+# ---------------------------------------------------------------- JSON-подписка
+def _vless(enc="none"):
+    q = f"vless://e82fb509-5254-438d-a724-cbc2c8e79adc@h.example.com:443?security=reality&encryption={enc}&pbk=AAAA&fp=chrome&type=tcp&sni=www.example.com&sid=ab#x"
+    return c_parse(q)
+
+
+def c_parse(link):
+    spec = importlib.util.spec_from_file_location(
+        "check2", os.path.join(ROOT, "scripts", "check.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m, m.parse_link(link)
+
+
+def test_json_outbound_skips_mlkem(c):
+    m, s = _vless("none")
+    assert m.json_outbound(s["out"]) is not None
+    m, s = _vless("mlkem768x25519plus.native.0rtt.AAAA")
+    assert m.json_outbound(s["out"]) is None
+
+
+def test_auto_nodes_capped(c):
+    m, s = _vless("none")
+    group = []
+    for i in range(150):
+        g = dict(s)
+        g.update(name=f"n{i}", ping=10 + i, streak=1, host=f"h{i}")
+        group.append(g)
+    assert len(m.auto_nodes(group)) <= m.AUTO_MAX
+
+
+def test_description_fits_happ_limit(c):
+    assert len(c.sub_description("14.12.2026 12:00")) <= 30
+
+
+# ---------------------------------------------------------------- проверка из РФ
+class _R:
+    def __init__(self, o):
+        self.b = json.dumps(o).encode()
+
+    def read(self):
+        return self.b
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+
+def _api(mode, ids):
+    def f(req, timeout=0):
+        u = req.full_url
+        if u.endswith("/nodes/hosts"):
+            return _R({"nodes": {"ru1.node.check-host.net": {"location": ["ru"]},
+                                 "ru2.node.check-host.net": {"location": ["ru"]}}})
+        if mode["m"] == "429":
+            raise urllib.error.HTTPError(u, 429, "Too Many Requests", {}, None)
+        if "/check-tcp?" in u:
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+            rid = f"i{len(ids)}"
+            ids[rid] = int(q["host"][0].rsplit(":", 1)[1])
+            return _R({"ok": 1, "request_id": rid})
+        good = ids[u.rsplit("/", 1)[1]] % 2 == 0
+        item = [{"time": .03}] if good else [{"error": "timeout"}]
+        return _R({"ru1.node.check-host.net": item, "ru2.node.check-host.net": item})
+    return f
+
+
+def _servers(n, base=3000):
+    return [{"host": f"h{i}.ex", "port": base + i, "ping": i} for i in range(n)]
+
+
+def test_ru_probe_cache_and_throttle(c, monkeypatch):
+    mode, ids = {"m": "ok"}, {}
+    monkeypatch.setattr(c.urllib.request, "urlopen", _api(mode, ids))
+    r1 = c.ru_probe(_servers(10))
+    assert (r1["new"], r1["ok"], r1["bad"]) == (10, 5, 5)
+    n = len(ids)
+    r2 = c.ru_probe(_servers(10), cache=r1["cache"])     # всё из кеша — API не трогаем
+    assert r2["new"] == 0 and r2["cached"] == 10 and len(ids) == n
+    mode["m"] = "429"                                    # сервис режет
+    S = _servers(30, base=5000)
+    r3 = c.ru_probe(S, cache=r1["cache"])
+    assert r3["new"] == 0 and r3["err"] == "HTTP 429"
+    assert all(s.get("ru") is None for s in S)           # fail-open: ничего не удаляем
+    assert len(r3["cache"]) == len(r1["cache"])
+
+
+# ---------------------------------------------------------------- прочее
+def test_mask_link_hides_credentials(c):
+    out = c.mask_link("vless://secret-uuid@host.example:443?x=1")
+    assert "secret-uuid" not in out and "host.example" in out
+
+
+def test_disable_sources_script(tmp_path):
+    src, dis = tmp_path / "sources.txt", tmp_path / "dis.txt"
+    src.write_text("# c\nhttps://a.example/x :: Живой\nhttps://b.example/y :: Мёртвый\n", encoding="utf-8")
+    dis.write_text("Мёртвый\n", encoding="utf-8")
+    subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "disable_sources.py"),
+                    str(src), str(dis)], check=True, capture_output=True)
+    live = [l for l in src.read_text(encoding="utf-8").split("\n") if l and not l.startswith("#")]
+    assert live == ["https://a.example/x :: Живой"]
+    assert "# https://b.example/y :: Мёртвый" in src.read_text(encoding="utf-8")

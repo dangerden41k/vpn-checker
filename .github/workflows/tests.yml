@@ -1,0 +1,25 @@
+name: tests
+
+# Тесты логики check.py — отдельно от рабочего workflow: упавший тест не
+# останавливает обновление подписок, но виден красным крестиком у коммита.
+on:
+  push:
+    branches: [main]
+    paths: ["scripts/**", "tests/**", ".github/workflows/tests.yml"]
+  pull_request:
+    paths: ["scripts/**", "tests/**", ".github/workflows/tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pytest
+      - run: python -m pytest -q tests
