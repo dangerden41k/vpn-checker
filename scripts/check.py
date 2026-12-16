@@ -1537,15 +1537,20 @@ def yt_check(local_port, deadline):
     """YouTube через туннель: работает и без рекламы? -> (вердикт, страна).
 
     Значок ✨ даём осторожно. Пустая выдача рекламы бывает и на «рекламных»
-    IP (у YouTube есть частота показа), поэтому «чисто» нужно подтвердить:
-    либо сам YouTube относит IP к России (там реклама отключена), либо
-    второй, другой ролик тоже без рекламы. Не подтвердилось — без значка.
+    IP (замер по странице ролика шумный), поэтому опираемся на регион, в
+    котором YouTube сам видит этот IP (INNERTUBE_CONTEXT_GL): в России
+    реклама отключена. Регион известен и он не РФ — вердикт "geo", без
+    значка. Регион не определился — «чисто» подтверждаем вторым роликом.
     """
     st, gl = _yt_fetch(local_port, YT_VIDEOS[0], deadline)
     if st != "clean":
         return st, gl
     if gl == "RU":
         return "clean", gl
+    if gl:
+        # YouTube определил регион, и это не Россия: «чисто» на этой странице
+        # — случайность выдачи, а не отсутствие рекламы у пользователя
+        return "geo", gl
     st2, gl2 = _yt_fetch(local_port, YT_VIDEOS[1], deadline)
     gl = gl or gl2
     if st2 == "clean":
@@ -1845,57 +1850,114 @@ SRC_DEAD_RUNS = 5     # столько прогонов подряд «мёрт�
 AUTO_MIN_RU_OK = 25   # не выкидывать «не виден из РФ» из авто-выбора, если годных меньше
 
 
-def ru_probe(servers, budget=480.0, workers=4):
+RU_TTL = 24 * 3600        # сколько живёт результат проверки из РФ
+RU_GAP = 2.0              # пауза между запросами к check-host, с
+
+
+def ru_probe(servers, cache=None, budget=420.0, workers=2):
     """Мягкая проверка «достучится ли до сервера российский узел».
 
     Проверка серверов идёт с машины GitHub за рубежом, а часть серверов
     режется на стороне РФ (блокировки по IP). check-host.net открыто даёт
-    TCP-проверку с российских узлов (Москва и др.): спрашиваем, открывается
-    ли порт оттуда. s["ru"] = True (виден), False (не виден ни одному из
-    узлов) или None (не проверен). Это НЕ замена туннель-теста и не гарантия
-    (датацентр ≠ мобильный оператор), поэтому серверы не удаляются: «не виден»
-    только уходит в конец и не попадает в авто-выбор, пока есть из чего
-    выбирать. Любая ошибка API = «не знаем», подписка не страдает.
-    Возвращает {"probed","ok","bad","nodes"} или None.
+    TCP-проверку с российских узлов: открывается ли порт оттуда.
+    s["ru"] = True (виден), False (не виден ни одному из узлов) или None
+    (нет данных). Это НЕ замена туннель-теста и не гарантия (датацентр ≠
+    мобильный оператор), поэтому серверы не удаляются: «не виден» уходит в
+    конец и не попадает в авто-выбор, пока есть из чего выбирать.
+
+    Сервис быстро режет частые запросы, поэтому: пауза между запросами,
+    откат при ошибках, и результаты копятся между прогонами (cache из
+    state.json, живут сутки) — за несколько прогонов покрываются все.
+    Любая ошибка API = «не знаем», подписка не страдает.
+    Возвращает словарь со счётчиками и обновлённым кешем или None.
     """
     t0 = time.time()
+    now = time.time()
     hdr = {"Accept": "application/json", "User-Agent": UA}
+    cache = {k: v for k, v in (cache or {}).items()
+             if isinstance(v, dict) and now - v.get("t", 0) < 3 * 86400}
 
     def jget(path):
         req = urllib.request.Request(CH_API + path, headers=hdr)
         with urllib.request.urlopen(req, timeout=15) as r:
             return json.loads(r.read().decode("utf-8", "replace"))
 
+    # результаты прошлых прогонов — сразу на серверы
+    def key_of(x):
+        return f"{x['host']}:{x['port']}"
+
+    fresh = 0
+    for s in servers:
+        e = cache.get(key_of(s))
+        if e and now - e["t"] < RU_TTL:
+            s["ru"] = e["v"]
+
+    # что ещё не проверено: сперва годные для авто-выбора, и быстрые первыми
+    order, seen = [], set()
+    ranked = sorted(servers, key=lambda x: (not json_outbound(x.get("out")),
+                                            x.get("ping") is None,
+                                            x.get("ping") or 0))
+    for s in ranked:
+        k = key_of(s)
+        if k in seen:
+            continue
+        seen.add(k)
+        e = cache.get(k)
+        if e and now - e["t"] < RU_TTL:
+            fresh += 1
+        else:
+            order.append((s["host"], s["port"]))
+
+    def summary(new_ok, new_bad, err, aborted=False, nodes=()):
+        ok = sum(1 for s in servers if s.get("ru") is True)
+        bad = sum(1 for s in servers if s.get("ru") is False)
+        log(f"[i] RU-проверка ({', '.join(nodes) or '—'}): новых проверок "
+            f"{new_ok + new_bad} (виден {new_ok}, не виден {new_bad}), из кеша "
+            f"{fresh}; итого виден {ok}, не виден {bad} из {len(seen)}"
+            + (" · остановлена" if aborted else "")
+            + (f" · ошибка: {err}" if err else "")
+            + f" · {time.time() - t0:.0f}s")
+        return {"probed": ok + bad, "ok": ok, "bad": bad, "new": new_ok + new_bad,
+                "cached": fresh, "total": len(seen), "nodes": list(nodes),
+                "err": err, "cache": cache}
+
+    if not order:
+        return summary(0, 0, None, nodes=())
+
     try:
         nodes = jget("/nodes/hosts").get("nodes") or {}
     except Exception as e:
-        log(f"[i] RU-проверка: узлы check-host недоступны ({type(e).__name__}) — пропуск")
-        return None
+        log(f"[i] RU-проверка: узлы check-host недоступны "
+            f"({type(e).__name__}) — пропуск")
+        return None if not cache else summary(0, 0, f"узлы: {type(e).__name__}")
     ru_nodes = sorted(n for n, v in nodes.items()
                       if str((v.get("location") or [""])[0]).lower() == "ru")[:3]
     if not ru_nodes:
         log("[i] RU-проверка: российских узлов у check-host нет — пропуск")
-        return None
-
-    # одна проверка на (host, port); быстрые серверы — первыми
-    order, seen = [], set()
-    for s in sorted(servers, key=lambda x: (x.get("ping") is None,
-                                            x.get("ping") or 0)):
-        k = (s["host"], s["port"])
-        if k not in seen:
-            seen.add(k)
-            order.append(k)
+        return None if not cache else summary(0, 0, "нет RU-узлов")
 
     lock = threading.Lock()
-    state = {"last": 0.0, "errs": 0}
+    st = {"last": 0.0, "errs": 0, "err": None}
     abort = threading.Event()
 
     def throttle():
         with lock:
-            wait = state["last"] + 0.6 - time.time()
-            state["last"] = max(time.time(), state["last"] + 0.6)
+            wait = st["last"] + RU_GAP - time.time()
+            st["last"] = max(time.time(), st["last"] + RU_GAP)
         if wait > 0:
             time.sleep(wait)
+
+    def failed(msg):
+        """Ошибка API: откат 5→10→20→40 с; шесть подряд — останавливаемся."""
+        with lock:
+            st["errs"] += 1
+            n = st["errs"]
+            if st["err"] is None:
+                st["err"] = msg[:160]
+        if n >= 6:
+            abort.set()
+        else:
+            time.sleep(min(5 * 2 ** (n - 1), 40))
 
     def probe(key):
         if abort.is_set() or time.time() - t0 > budget:
@@ -1908,7 +1970,8 @@ def ru_probe(servers, budget=480.0, workers=4):
                      + "".join("&node=" + n for n in ru_nodes))
             rid = r.get("request_id")
             if not r.get("ok") or not rid:
-                raise ValueError("нет request_id")
+                failed(f"ответ без request_id: {json.dumps(r, ensure_ascii=False)[:100]}")
+                return key, None
             res = {}
             for _ in range(8):
                 time.sleep(2.5)
@@ -1925,42 +1988,34 @@ def ru_probe(servers, budget=480.0, workers=4):
                     elif "error" in first:
                         bad += 1
             with lock:
-                state["errs"] = 0
+                st["errs"] = 0
             if ok:
                 return key, True
             if bad >= min(2, len(ru_nodes)):
                 return key, False
             return key, None
-        except Exception:
-            with lock:
-                state["errs"] += 1
-                if state["errs"] >= 8:
-                    abort.set()
-            return key, None
+        except urllib.error.HTTPError as e:
+            failed(f"HTTP {e.code}")
+        except Exception as e:
+            failed(f"{type(e).__name__}: {str(e)[:80]}")
+        return key, None
 
-    verdict = {}
+    new_ok = new_bad = 0
     with ThreadPoolExecutor(workers) as ex:
         for k, v in ex.map(probe, order):
-            verdict[k] = v
-    ok = bad = 0
+            if v is None:
+                continue
+            cache[f"{k[0]}:{k[1]}"] = {"v": v, "t": time.time()}
+            if v:
+                new_ok += 1
+            else:
+                new_bad += 1
     for s in servers:
-        v = verdict.get((s["host"], s["port"]))
-        s["ru"] = v
-    for v in verdict.values():
-        if v is True:
-            ok += 1
-        elif v is False:
-            bad += 1
-    probed = ok + bad
-    log(f"[i] RU-проверка ({', '.join(n.split('.')[0] for n in ru_nodes)}): "
-        f"проверено {probed} из {len(order)}, виден из РФ {ok}, "
-        f"не виден {bad}"
-        + (" (остановлена: ошибки API)" if abort.is_set() else "")
-        + f" · {time.time() - t0:.0f}s")
-    if abort.is_set() and probed == 0:
-        return None
-    return {"probed": probed, "ok": ok, "bad": bad, "nodes": ru_nodes,
-            "total": len(order)}
+        e = cache.get(key_of(s))
+        if e and time.time() - e["t"] < RU_TTL:
+            s["ru"] = e["v"]
+    return summary(new_ok, new_bad, st["err"], aborted=abort.is_set(),
+                   nodes=[n.split(".")[0] for n in ru_nodes])
 
 
 def mask_link(ln):
@@ -2016,11 +2071,26 @@ def write_sources_report(path, ctx):
     lines += ["", "«Уникальных» — серверы, которые источник принёс первым "
               "(дубли из других источников записаны на первый).", ""]
     if ru:
-        lines += [f"**Виден из РФ:** проверено {ru['probed']} из "
-                  f"{ru['total']} (узлы check-host: "
-                  f"{', '.join(x.split('.')[0] for x in ru['nodes'])}); "
-                  f"виден {ru['ok']}, не виден {ru['bad']}. Это TCP-проверка "
-                  "с датацентра, не гарантия для мобильных сетей.", ""]
+        lines += [f"**Виден из РФ:** есть результат у {ru['probed']} из "
+                  f"{ru['total']} серверов (виден {ru['ok']}, не виден "
+                  f"{ru['bad']}); в этом прогоне новых проверок "
+                  f"{ru.get('new', 0)}, из кеша {ru.get('cached', 0)}. "
+                  "Это TCP-проверка с российских узлов check-host.net, не "
+                  "гарантия для мобильных сетей. Результаты копятся между "
+                  "прогонами." + (f" Последняя ошибка API: `{ru['err']}`."
+                                  if ru.get("err") else ""), ""]
+    yt = ctx.get("yt_rows")
+    if yt:
+        lines += ["## YouTube: что показала проверка", "",
+                  "«✨» — YouTube видит IP в России и реклама не отдаётся; "
+                  "«чисто не РФ» — рекламы в ответе нет, но регион не Россия "
+                  "(значка нет); «реклама» — реклама есть; «ошибка» — бот-"
+                  "проверка или ролик не играет; «нет данных» — плеер не "
+                  "отдан или проверка не дошла.", "",
+                  "| Страна выхода | ✨ | чисто не РФ | реклама | ошибка | нет данных |",
+                  "| --- | --- | --- | --- | --- | --- |"]
+        lines += yt
+        lines += ["", f"Регион по версии YouTube (топ): {ctx.get('yt_gl', '—')}", ""]
     bs = ctx["bad_samples"]
     lines += ["## Не разобрано", ""]
     if not bs:
@@ -2281,9 +2351,15 @@ def main():
 
     # --- виден ли из России (мягко: сбой = «не знаем», ничего не удаляем) ---
     ru_stats = None
+    ru_cache_prev = {}
+    try:
+        with open(os.path.join(args.out_dir, "state.json"), encoding="utf-8") as f:
+            ru_cache_prev = json.load(f).get("ru") or {}
+    except Exception:
+        ru_cache_prev = {}
     if os.environ.get("RU_PROBE", "1") != "0" and alive:
         try:
-            ru_stats = ru_probe(alive)
+            ru_stats = ru_probe(alive, cache=ru_cache_prev)
         except Exception as e:
             log(f"[!] RU-проверка упала, пропускаю: {type(e).__name__}: {e}")
 
@@ -2464,6 +2540,7 @@ def main():
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"hosts": sorted(cur_hosts),
                    "hist": new_hist, "src": src_new,
+                   "ru": (ru_stats or {}).get("cache", ru_cache_prev),
                    "t": time.strftime("%Y-%m-%d %H:%M", time.gmtime())}, f)
     log(f"[i] Динамика: умерло {len(died)}, новых {len(fresh)} "
         f"({len(prev_hosts)} → {len(cur_hosts)})")
@@ -2569,6 +2646,17 @@ def main():
             drop_port_by[s["src"]] += 1
         else:
             drop_deep_by[s["src"]] += 1
+    yt_tab, gl_cnt = {}, Counter()
+    for s in alive:
+        c_name = (s.get("exit") or geo.get(s["host"]) or {}).get("c") or "?"
+        row = yt_tab.setdefault(c_name, Counter())
+        v = s.get("yt")
+        row[{"clean": "clean", "geo": "geo", "ads": "ads", "fail": "fail"}.get(v, "none")] += 1
+        if s.get("yt_gl"):
+            gl_cnt[s["yt_gl"]] += 1
+    yt_rows = [f"| {n} | {r['clean']} | {r['geo']} | {r['ads']} | {r['fail']} | {r['none']} |"
+               for n, r in sorted(yt_tab.items(), key=lambda kv: -sum(kv[1].values()))[:14]]
+    yt_gl = ", ".join(f"{k} {v}" for k, v in gl_cnt.most_common(10)) or "не определён ни у одного"
     try:
         write_sources_report(
             os.path.join(args.out_dir, "sources_report.md"),
@@ -2577,7 +2665,8 @@ def main():
              "links": len(raw_links), "unique": len(servers),
              "final": len(alive), "bad": bad, "bad_by": bad_by,
              "bad_samples": bad_samples, "drop_port_by": drop_port_by,
-             "drop_deep_by": drop_deep_by, "ru": ru_stats, "ru_by": ru_by})
+             "drop_deep_by": drop_deep_by, "ru": ru_stats, "ru_by": ru_by,
+             "yt_rows": yt_rows, "yt_gl": yt_gl})
     except Exception as e:
         log(f"[!] sources_report.md не записан: {type(e).__name__}: {e}")
 
