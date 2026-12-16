@@ -276,13 +276,28 @@ def json_config(outs, remarks, routing, description=None, observatory=False):
     return cfg
 
 
+def pick_score(s):
+    """Оценка сервера для «⚡ Авто-Выбор» (больше — лучше).
+
+    Пинг мерит машина GitHub за рубежом, поэтому он весит мало. Главное:
+    виден ли сервер с российских узлов (+40 / −150: «не виден» всегда
+    хуже «неизвестно»), сколько прогонов подряд
+    он жив (до +40) и какую скорость показал туннель (до +50).
+    """
+    sc = 0.0
+    ru = s.get("ru")
+    sc += 40 if ru is True else (-150 if ru is False else 0)
+    sc += min(s.get("streak") or 0, 20) * 2
+    sc += min(s.get("mbps") or 0, 50)
+    sc -= (s.get("ping") or 500) / 20.0
+    return sc
+
+
 def auto_nodes(group):
     """Серверы группы, годные для JSON, — от лучшего пинга к худшему."""
     nodes = [(s, json_outbound(s.get("out"))) for s in group]
     nodes = [(s, o) for s, o in nodes if o]
-    nodes.sort(key=lambda so: (so[0].get("ru") is False,
-                               so[0].get("ping") is None,
-                               so[0].get("ping") or 0))
+    nodes.sort(key=lambda so: -pick_score(so[0]))
     # «не виден из РФ» в авто-выбор не берём, пока годных хватает
     seen_ru = [so for so in nodes if so[0].get("ru") is not False]
     if len(seen_ru) >= AUTO_MIN_RU_OK:
@@ -430,7 +445,7 @@ def classify(srv):
 # а проверка ходит каждые 3 часа. Свежими считаем записи младше 14 дней.
 # ---------------------------------------------------------------------------
 
-GEO_API = "https://ipwho.is/{ip}"
+GEO_API = "https://ipwho.is/{ip}?lang=ru"   # lang=ru: город сразу по-русски
 GEO_CACHE = "ip_cache.json"
 GEO_MAX_AGE_DAYS = 14
 
@@ -607,9 +622,14 @@ def geo_lookup(hosts, cache_path):
             pass
     now = time.time()
     # «ct» (город) появился не сразу: записи кеша без него считаем устаревшими
-    todo = [h for h in hosts
-            if not (h in cache and "ct" in cache[h] and now - cache[h]["t"]
-                    < GEO_MAX_AGE_DAYS * 86400)]
+    def stale(h):
+        e = cache.get(h)
+        if not e or "ct" not in e or now - e["t"] >= GEO_MAX_AGE_DAYS * 86400:
+            return True
+        # запись с английским городом, полученная до lang=ru, — обновить
+        return bool(e.get("v") != 2 and re.search(r"[A-Za-z]", e.get("ct") or ""))
+
+    todo = [h for h in hosts if stale(h)]
     if todo:
         log(f"[i] Гео ipwho.is: проверяю {len(todo)} адресов "
             f"(из кеша: {len(hosts) - len(todo)})")
@@ -638,7 +658,7 @@ def geo_lookup(hosts, cache_path):
                         "c": COUNTRY_RU.get(cc, d.get("country") or ""),
                         "f": (d.get("flag") or {}).get("emoji") or "",
                         "ct": CITY_RU.get(city_en, city_en),
-                        "cc": cc, "t": time.time()}
+                        "cc": cc, "t": time.time(), "v": 2}
             except Exception:
                 pass
             return h, None
@@ -1443,30 +1463,50 @@ def _read_http_body(sock, cap=1_000_000):
     return body
 
 
-def yt_check(local_port, deadline):
-    """YouTube через туннель: работает и без рекламы?
+YT_VIDEOS = ["9bZkp7q19f0", "kJQP7kiw5Fk"]  # два разных монетизированных ролика
+# реклама в ответе плеера — непустые массивы (раньше искали объект «{» и
+# пропускали настоящую рекламу в виде массива)
+YT_AD_RE = re.compile(rb'"(?:adPlacements|adSlots|playerAds)"\s*:\s*\[\s*\{')
+YT_GL_RE = re.compile(rb'"INNERTUBE_CONTEXT_GL"\s*:\s*"([A-Za-z]{2})"')
+YT_COOKIE = "SOCS=CAI; CONSENT=YES+1"  # пропустить стену согласия (серверы из ЕС)
 
-    Качаем watch-страницу ролика: в HTML встроен ytInitialPlayerResponse.
-    status OK = YouTube работает; маркеры adPlacements/adSlots = этот IP
-    «грязный», будет реклама; бот-проверка («Sign in to confirm») = тоже
-    без значка. Возврат: "clean" (значок ✨), "ads", "fail", None.
+
+def _yt_classify(buf):
+    """Разбор страницы ролика -> (вердикт, страна по версии YouTube).
+
+    Вердикт: "clean" (плеер отдан, рекламы нет), "ads" (реклама есть),
+    "fail" (бот-проверка / не играет), None (плеер не отдали).
+    Страна — INNERTUBE_CONTEXT_GL: то, как YouTube сам определяет регион IP
+    (по нему он решает, показывать ли рекламу).
     """
+    m = YT_GL_RE.search(buf)
+    gl = m.group(1).decode().upper() if m else None
+    if b"ytInitialPlayerResponse" not in buf:
+        return None, gl
+    if b"Sign in to confirm" in buf or b'"status":"OK"' not in buf:
+        return "fail", gl
+    if YT_AD_RE.search(buf):
+        return "ads", gl
+    return "clean", gl
+
+
+def _yt_fetch(local_port, video, deadline):
     remaining = deadline - time.time()
     if remaining <= 6.0:
-        return None
+        return None, None
     tmo = min(14.0, remaining)
     s = None
     try:
         s = socks5_connect(local_port, YT_HOST, 443, timeout=tmo)
         ss = ssl.create_default_context().wrap_socket(s, server_hostname=YT_HOST)
-        req = (f"GET /watch?v={YT_VIDEO}&hl=en HTTP/1.1\r\n"
+        req = (f"GET /watch?v={video}&hl=en HTTP/1.1\r\n"
                f"Host: {YT_HOST}\r\nUser-Agent: {WEB_UA}\r\n"
+               f"Cookie: {YT_COOKIE}\r\n"
                "Accept-Language: en-US,en;q=0.9\r\n"
                "Accept-Encoding: identity\r\nConnection: close\r\n\r\n")
         ss.sendall(req.encode())
         ss.settimeout(tmo)
-        # читаем поток с ранним выходом: все нужные маркеры сидят в начале
-        # страницы, целиком качать ~1.5МБ на каждый сервер не нужно
+        # читаем с ранним выходом: нужные маркеры лежат в начале страницы
         buf = b""
         while len(buf) < 2_000_000:
             try:
@@ -1479,24 +1519,40 @@ def yt_check(local_port, deadline):
             if b"ytInitialPlayerResponse" in buf and (
                     b'"status":"OK"' in buf
                     or b"Sign in to confirm" in buf
-                    or b'"adSlots":[' in buf
-                    or b'"adPlacements":{' in buf):
-                break
-        if b"ytInitialPlayerResponse" not in buf:
-            return None  # плеер не отдали (консент-стена и т.п.) — без значка
-        if b"Sign in to confirm" in buf or b'"status":"OK"' not in buf:
-            return "fail"  # бот-проверка / недоступность — YouTube полноценно не работает
-        if b'"adPlacements":{' in buf or b'"adSlots":[' in buf:
-            return "ads"  # работает, но с рекламой
-        return "clean"  # работает без рекламы
+                    or YT_AD_RE.search(buf)):
+                if YT_GL_RE.search(buf) or len(buf) > 900_000:
+                    break
+        return _yt_classify(buf)
     except Exception:
-        return None
+        return None, None
     finally:
         try:
             if s:
                 s.close()
         except Exception:
             pass
+
+
+def yt_check(local_port, deadline):
+    """YouTube через туннель: работает и без рекламы? -> (вердикт, страна).
+
+    Значок ✨ даём осторожно. Пустая выдача рекламы бывает и на «рекламных»
+    IP (у YouTube есть частота показа), поэтому «чисто» нужно подтвердить:
+    либо сам YouTube относит IP к России (там реклама отключена), либо
+    второй, другой ролик тоже без рекламы. Не подтвердилось — без значка.
+    """
+    st, gl = _yt_fetch(local_port, YT_VIDEOS[0], deadline)
+    if st != "clean":
+        return st, gl
+    if gl == "RU":
+        return "clean", gl
+    st2, gl2 = _yt_fetch(local_port, YT_VIDEOS[1], deadline)
+    gl = gl or gl2
+    if st2 == "clean":
+        return "clean", gl
+    if st2 == "ads":
+        return "ads", gl
+    return None, gl
 
 
 def exit_geo(local_port, deadline):
@@ -1519,7 +1575,7 @@ def exit_geo(local_port, deadline):
         s = socks5_connect(local_port, "ipwho.is", 443, timeout=tmo)
         ss = ssl.create_default_context().wrap_socket(
             s, server_hostname="ipwho.is")
-        req = ("GET / HTTP/1.1\r\nHost: ipwho.is\r\nUser-Agent: " + UA +
+        req = ("GET /?lang=ru HTTP/1.1\r\nHost: ipwho.is\r\nUser-Agent: " + UA +
                "\r\nAccept: application/json\r\nConnection: close\r\n\r\n")
         ss.sendall(req.encode())
         ss.settimeout(tmo)
@@ -1543,6 +1599,64 @@ def exit_geo(local_port, deadline):
         return {"c": COUNTRY_RU.get(cc, j.get("country") or ""),
                 "f": (j.get("flag") or {}).get("emoji", ""),
                 "ct": CITY_RU.get(city, city), "ip": j["ip"]}
+    except Exception:
+        return None
+    finally:
+        for x in (ss, s):
+            if x:
+                try:
+                    x.close()
+                except Exception:
+                    pass
+
+
+SPEED_HOST = "speed.cloudflare.com"
+SPEED_BYTES = 600_000
+
+
+def speed_check(local_port):
+    """Эффективная скорость скачивания через туннель, Мбит/с (или None).
+
+    Качаем ~600 КБ с speed.cloudflare.com и считаем со всеми накладными
+    (TLS, разгон) — то, что ощутит пользователь на обычной странице.
+    Не больше 7 секунд на сервер; сбой = None, сервер из-за этого не
+    отбраковывается.
+    """
+    s = ss = None
+    try:
+        s = socks5_connect(local_port, SPEED_HOST, 443, timeout=8)
+        ss = ssl.create_default_context().wrap_socket(
+            s, server_hostname=SPEED_HOST)
+        ss.sendall((f"GET /__down?bytes={SPEED_BYTES} HTTP/1.1\r\n"
+                    f"Host: {SPEED_HOST}\r\nUser-Agent: {UA}\r\n"
+                    "Accept-Encoding: identity\r\nConnection: close\r\n\r\n"
+                    ).encode())
+        t_req = time.time()
+        ss.settimeout(6)
+        data, body, head_done = b"", 0, False
+        while time.time() - t_req < 7.0:
+            try:
+                chunk = ss.recv(65536)
+            except socket.timeout:
+                break
+            if not chunk:
+                break
+            if not head_done:
+                data += chunk
+                i = data.find(b"\r\n\r\n")
+                if i < 0:
+                    continue
+                if b" 200 " not in data.split(b"\r\n", 1)[0]:
+                    return None
+                head_done, body = True, len(data) - i - 4
+            else:
+                body += len(chunk)
+            if body >= SPEED_BYTES:
+                break
+        elapsed = max(time.time() - t_req, 0.05)
+        if not head_done or body < 100_000:
+            return None
+        return round(min(body * 8 / elapsed / 1e6, 500.0), 1)
     except Exception:
         return None
     finally:
@@ -1624,9 +1738,11 @@ def deep_test(srv, binary, engine, pool, budget, debug, dbg_counter):
             ok = dur is not None
             if ok:
                 srv["ping"] = round(dur * 1000)
-                srv["yt"] = yt_check(local_port, deadline)
+                srv["yt"], srv["yt_gl"] = yt_check(local_port, deadline)
                 # честная геолокация: страна/город по выходному IP туннеля
                 srv["exit"] = exit_geo(local_port, deadline)
+                # скорость: сколько реально тянет туннель (Мбит/с)
+                srv["mbps"] = speed_check(local_port)
     except Exception:
         ok = False
     finally:
@@ -1725,6 +1841,7 @@ def write_report(path, stats):
 # ----------------------------------------------------------------------------- виден ли сервер из России
 
 CH_API = "https://check-host.net"
+SRC_DEAD_RUNS = 5     # столько прогонов подряд «мёртвый» источник — отключаем
 AUTO_MIN_RU_OK = 25   # не выкидывать «не виден из РФ» из авто-выбора, если годных меньше
 
 
@@ -2170,6 +2287,51 @@ def main():
         except Exception as e:
             log(f"[!] RU-проверка упала, пропускаю: {type(e).__name__}: {e}")
 
+    # --- история: сколько прогонов подряд сервер жив; мёртвые источники ---
+    state_file = os.path.join(args.out_dir, "state.json")
+    prev_state = {}
+    try:
+        with open(state_file, encoding="utf-8") as f:
+            prev_state = json.load(f)
+    except Exception:
+        prev_state = {}
+    hist_prev = prev_state.get("hist") or {}
+    new_hist, alive_keys = {}, set()
+    for s in alive:
+        k = f"{s['host']}:{s['port']}"
+        alive_keys.add(k)
+        s["streak"] = int((hist_prev.get(k) or {}).get("streak", 0)) + 1
+        new_hist[k] = {"streak": s["streak"], "miss": 0}
+    for k, h in hist_prev.items():
+        if k not in alive_keys and int(h.get("miss", 0)) + 1 < 6:
+            new_hist[k] = {"streak": 0, "miss": int(h.get("miss", 0)) + 1}
+
+    src_prev = prev_state.get("src") or {}
+    src_new, to_disable = dict(src_prev), []
+    tot_by, alive_by = Counter(), Counter()
+    for s in servers:
+        tot_by[s["src"]] += 1
+        alive_by[s["src"]] += 1 if s["alive"] else 0
+    # если не скачался НИ ОДИН источник — это сбой сети раннера, не вина источников
+    if args.deep and any(c > 0 for c in src_counts):
+        for i, nm in enumerate(src_names):
+            if not nm:
+                continue
+            dl = src_counts[i] if i < len(src_counts) else 0
+            uniq, al = tot_by.get(i, 0), alive_by.get(i, 0)
+            dead = dl == 0 or (uniq >= 10 and al / uniq < 0.05)
+            src_new[nm] = int(src_prev.get(nm, 0)) + 1 if dead else 0
+            if src_new[nm] >= SRC_DEAD_RUNS:
+                to_disable.append(nm)
+    dis_path = os.path.join(args.out_dir, "sources_disable.txt")
+    if to_disable:
+        with open(dis_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(to_disable) + "\n")
+        log(f"[!] Мёртвые источники ({SRC_DEAD_RUNS}+ прогонов подряд), "
+            f"будут отключены: {', '.join(to_disable)}")
+    elif os.path.exists(dis_path):
+        os.unlink(dis_path)
+
     # --- кто не попал в подписку (локальный отчёт; в публичный репозиторий
     #     НЕ публикуется — в логах только счётчики) ---
     drop_port = drop_deep = 0
@@ -2239,7 +2401,7 @@ def main():
             cands = [s for s in group if s.get("ping")] or list(group)
         if not cands:
             return None
-        best = min(cands, key=lambda s: s.get("ping") or 10 ** 9)
+        best = max(cands, key=pick_score)
         # это ОДИН сервер, а не авто-выбор: живой балансировщик есть только
         # в JSON-подписках (sub/white/black), в списке ссылок его не бывает
         label = "⚡ Авто-выбор"
@@ -2301,6 +2463,7 @@ def main():
     fresh = cur_hosts - prev_hosts
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"hosts": sorted(cur_hosts),
+                   "hist": new_hist, "src": src_new,
                    "t": time.strftime("%Y-%m-%d %H:%M", time.gmtime())}, f)
     log(f"[i] Динамика: умерло {len(died)}, новых {len(fresh)} "
         f"({len(prev_hosts)} → {len(cur_hosts)})")

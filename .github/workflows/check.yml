@@ -168,10 +168,14 @@ jobs:
           for f in sources_report.md dropped.txt; do
             [ -f "$f" ] && cp "$f" "/tmp/dc/$f"
           done
+          # мёртвые 5+ прогонов подряд источники — в комментарии
+          if [ -f sources_disable.txt ] && [ -f /tmp/dc/sources.txt ]; then
+            python3 scripts/disable_sources.py /tmp/dc/sources.txt sources_disable.txt || true
+          fi
           cd /tmp/dc
           git config user.name "dangervpn-bot"
           git config user.email "dangervpn-bot@users.noreply.github.com"
-          git add state.json
+          git add state.json sources.txt
           for f in sources_report.md dropped.txt; do
             [ -f "$f" ] && git add "$f"
           done
