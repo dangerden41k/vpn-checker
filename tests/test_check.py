@@ -206,3 +206,54 @@ def test_disable_sources_script(tmp_path):
     live = [l for l in src.read_text(encoding="utf-8").split("\n") if l and not l.startswith("#")]
     assert live == ["https://a.example/x :: Живой"]
     assert "# https://b.example/y :: Мёртвый" in src.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- серверы в России
+RANGES = [(0x4D580000, 0x4D58FFFF), (0x5FD50000, 0x5FD5FFFF)]   # 77.88.0.0/16, 95.213.0.0/16
+
+
+def test_is_ru_ip(c):
+    assert c.is_ru_ip("77.88.8.8", RANGES) is True
+    assert c.is_ru_ip("8.8.8.8", RANGES) is False
+    assert c.is_ru_ip("example.com", RANGES) is None      # домен — не IPv4
+
+
+def test_rescue_limit_and_priority(c):
+    pool = [{"host": f"h{i}", "alive": False, "ru_hosted": True, "port_ok": i % 2 == 0}
+            for i in range(10)]
+    pool += [{"host": "ok", "alive": True, "ru_hosted": True},
+             {"host": "foreign", "alive": False}]
+    n = c.rescue_ru_hosted(pool, RANGES, limit=4)
+    rescued = [s for s in pool if s.get("rescued")]
+    assert n == 4 and len(rescued) == 4
+    assert all(s["port_ok"] for s in rescued)          # сперва те, у кого порт открыт
+    assert not pool[-1].get("rescued") and not pool[-1]["alive"]   # не российский — не трогаем
+
+
+def test_select_best_ru_quota(c):
+    foreign = [_srv(i, f"Ч{i}", ru=True, ping=10, streak=20, mbps=50.0) for i in range(60)]
+    ruhost = [_srv(500 + i, f"Р{i}", ru_hosted=True, name=f"🇷🇺 Россия — Р{i}") for i in range(80)]
+    out = c.select_best(foreign + ruhost, n=100, per_city=8)
+    n_ru = sum(1 for s in out if s.get("ru_hosted"))
+    assert len(out) == 100 and n_ru == c.RU_QUOTA
+
+
+def _node(i, net="tcp", sni="a.com", ru_hosted=False):
+    srv = {"host": f"n{i}", "ping": 10 + i, "streak": 1, "mbps": 5.0, "ru_hosted": ru_hosted}
+    out = {"streamSettings": {"network": net, "security": "reality",
+                              "realitySettings": {"serverName": sni}}}
+    return (srv, out)
+
+
+def test_pick_diverse_limits_one_kind(c):
+    nodes = [_node(i, sni="same.com") for i in range(40)] + \
+            [_node(100 + i, net="grpc", sni=f"s{i}.com") for i in range(30)]
+    out = c.pick_diverse(nodes, total=30, ru_min=0, per_kind=5)
+    same = sum(1 for so in out if so[1]["streamSettings"]["realitySettings"]["serverName"] == "same.com")
+    assert len(out) == 30 and same <= 5
+
+
+def test_pick_diverse_keeps_ru_nodes(c):
+    nodes = [_node(i) for i in range(50)] + [_node(900 + i, ru_hosted=True) for i in range(30)]
+    out = c.pick_diverse(nodes, total=40, ru_min=20, per_kind=5)
+    assert sum(1 for so in out if so[0]["ru_hosted"]) == 20 and len(out) == 40

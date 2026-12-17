@@ -39,6 +39,8 @@ import argparse
 import base64
 import gzip
 import json
+import ipaddress
+import bisect
 import os
 import re
 import socket
@@ -276,6 +278,93 @@ def json_config(outs, remarks, routing, description=None, observatory=False):
     return cfg
 
 
+def load_ru_ranges(timeout=30):
+    """Диапазоны IPv4-адресов России: [(начало, конец), ...] или None."""
+    try:
+        req = urllib.request.Request(RU_NETS_URL, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            text = r.read().decode("utf-8", "replace")
+        out = []
+        for ln in text.split("\n"):
+            ln = ln.strip()
+            if ln and not ln.startswith("#") and "/" in ln:
+                net = ipaddress.ip_network(ln, strict=False)
+                out.append((int(net.network_address), int(net.broadcast_address)))
+        out.sort()
+        return out or None
+    except Exception as e:
+        log(f"[i] список российских подсетей недоступен ({type(e).__name__}) — "
+            "спасение российских серверов пропущено")
+        return None
+
+
+def is_ru_ip(ip, ranges):
+    """True, если IPv4-адрес из российских диапазонов; None — не IPv4."""
+    try:
+        v = int(ipaddress.IPv4Address(ip))
+    except ValueError:
+        return None
+    i = bisect.bisect_right(ranges, (v, 1 << 40)) - 1
+    return i >= 0 and ranges[i][0] <= v <= ranges[i][1]
+
+
+def mark_ru_hosted(servers, ranges, resolve_budget=60.0):
+    """s["ru_hosted"] = True для серверов, чей адрес (в том числе домен после
+    разрешения) лежит в России. Домены разрешаются параллельно, не дольше
+    resolve_budget секунд; не разрешился — просто не отмечаем."""
+    hosts = sorted({s["host"] for s in servers})
+    ips = {}
+
+    def resolve(h):
+        if is_ru_ip(h, ranges) is not None:
+            return h, h
+        try:
+            return h, socket.getaddrinfo(h, None, socket.AF_INET)[0][4][0]
+        except Exception:
+            return h, None
+
+    ex = ThreadPoolExecutor(32)
+    try:
+        futs = [ex.submit(resolve, h) for h in hosts]
+        t0 = time.time()
+        for f in futs:
+            left = max(resolve_budget - (time.time() - t0), 0.1)
+            try:
+                h, ip = f.result(timeout=left)
+                ips[h] = ip
+            except Exception:
+                pass
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    n = 0
+    for s in servers:
+        ip = ips.get(s["host"])
+        if ip and is_ru_ip(ip, ranges):
+            s["ru_hosted"] = True
+            n += 1
+    return n
+
+
+def rescue_ru_hosted(servers, ranges, limit=None):
+    """Спасти от отбраковки серверы в России.
+
+    Проверка идёт с машины GitHub за рубежом, а серверы в РФ часто не пускают
+    зарубежные адреса — и «не проходят» проверку, хотя из России работают.
+    Такие серверы (адрес в российских подсетях, формат разобран, из-за
+    рубежа не подтвердились) остаются в подписке как «не проверены»:
+    альтернативу, увы, не проверить; реально их проверит балансировщик
+    авто-выбора на самом устройстве. Сперва берём тех, у кого порт открыт
+    (сервер жив, не прошёл только туннель), затем остальных; всего не более
+    limit. Возвращает число спасённых.
+    """
+    limit = RESCUE_MAX if limit is None else limit
+    cand = [s for s in servers if not s["alive"] and s.get("ru_hosted")]
+    cand.sort(key=lambda s: (not s.get("port_ok"), s["host"]))
+    for s in cand[:limit]:
+        s["alive"], s["rescued"] = True, True
+    return min(len(cand), limit)
+
+
 def pick_score(s):
     """Оценка сервера для «⚡ Авто-Выбор» (больше — лучше).
 
@@ -293,8 +382,14 @@ def pick_score(s):
     return sc
 
 
+RU_NETS_URL = ("https://raw.githubusercontent.com/ipverse/rir-ip/master/"
+               "country/ru/ipv4-aggregated.txt")
+RESCUE_MAX = 60       # сколько «российских» серверов спасаем от отбраковки
 BEST_N = 250          # сколько лучших серверов идёт в основные подписки
 BEST_PER_CITY = 8     # не больше стольких с одного города (не 82 Амстердама)
+RU_QUOTA = 50         # серверов в России в основной подписке — вне очереди
+AUTO_RU = 20          # и столько же минимум в авто-выборе (проверит клиент)
+AUTO_DIV = 5          # не больше стольких нод одного «вида» (транспорт+SNI)
 AUTO_MAX = 60         # в балансировщик авто-выбора — только лучшие
 
 
@@ -322,10 +417,15 @@ def select_best(servers, n=BEST_N, per_city=BEST_PER_CITY):
         return re.sub(r"\s*✨\s*$", "", s.get("name") or "")
 
     ranked = sorted(servers, key=lambda x: -score(x))
-    chosen, per = [], Counter()
+    # серверы в России (в том числе не проверенные из-за рубежа) — вперёд:
+    # из РФ именно они чаще всего и работают; не больше RU_QUOTA
+    chosen = [s for s in ranked if s.get("ru_hosted")][:RU_QUOTA]
+    per = Counter(city(s) for s in chosen)
     for s in ranked:
         if len(chosen) >= n:
             break
+        if s in chosen:
+            continue
         if per[city(s)] < per_city:
             per[city(s)] += 1
             chosen.append(s)
@@ -345,7 +445,48 @@ def auto_nodes(group):
     seen_ru = [so for so in nodes if so[0].get("ru") is not False]
     if len(seen_ru) >= AUTO_MIN_RU_OK:
         nodes = seen_ru
-    return nodes[:AUTO_MAX]   # сотни нод телефону не по силам: только лучшие
+    return pick_diverse(nodes)
+
+
+def _div_key(o):
+    """«Вид» ноды: транспорт + защита + SNI. Одинаковые по виду режутся вместе."""
+    st = (o or {}).get("streamSettings") or {}
+    sec = st.get("security") or ""
+    sni = ((st.get("realitySettings") or {}).get("serverName")
+           or (st.get("tlsSettings") or {}).get("serverName") or "")
+    return (st.get("network") or "", sec, sni)
+
+
+def pick_diverse(nodes, total=AUTO_MAX, ru_min=AUTO_RU, per_kind=AUTO_DIV):
+    """Нод в авто-выбор — не более total.
+
+    Проверяет их сам клиент, с российской сети (это единственная честная
+    проверка «из России»), поэтому важно разнообразие: если все ноды одного
+    вида (один SNI и транспорт), блокировка по этому признаку убьёт весь
+    набор. Берём: до ru_min российских серверов, затем лучших по оценке, но
+    не больше per_kind нод одного вида; нехватку добираем лучшими из
+    оставшихся. Порядок — по оценке (первая нода идёт в fallbackTag).
+    """
+    ru = [so for so in nodes if so[0].get("ru_hosted")][:ru_min]
+    chosen = list(ru)
+    kinds = Counter(_div_key(so[1]) for so in chosen)
+    for so in nodes:
+        if len(chosen) >= total:
+            break
+        if any(so is c for c in chosen):
+            continue
+        k = _div_key(so[1])
+        if kinds[k] < per_kind:
+            kinds[k] += 1
+            chosen.append(so)
+    if len(chosen) < total:
+        for so in nodes:
+            if len(chosen) >= total:
+                break
+            if not any(so is c for c in chosen):
+                chosen.append(so)
+    chosen.sort(key=lambda so: -pick_score(so[0]))
+    return chosen
 
 
 def auto_config(nodes, remarks, description=None):
@@ -2081,6 +2222,8 @@ def write_sources_report(path, ctx):
     if ru:
         head += " Виден из РФ |"
         sep += " --- |"
+    head += " Адрес в РФ (спасено) |"
+    sep += " --- |"
     head += " Статус |"
     sep += " --- |"
     lines = [f"# Отчёт по источникам — {ctx['time']} МСК", "",
@@ -2111,9 +2254,15 @@ def write_sources_report(path, ctx):
                f"{uniq} | {alive_n} | {dp} | {dd} |")
         if ru:
             row += f" {ctx['ru_by'].get(i, 0)} |"
+        row += (f" {ctx.get('ru_host_by', {}).get(i, 0)} "
+                f"({ctx.get('resc_by', {}).get(i, 0)}) |")
         lines.append(row + f" {status} |")
     lines += ["", "«Уникальных» — серверы, которые источник принёс первым "
-              "(дубли из других источников записаны на первый).", ""]
+              "(дубли из других источников записаны на первый).", "",
+              "«Адрес в РФ (спасено)» — серверы на российских IP; в скобках — "
+              "сколько из них не прошли проверку из-за рубежа (российские "
+              "серверы часто не пускают зарубежные адреса), но оставлены в "
+              "подписке: их проверит балансировщик на вашем устройстве.", ""]
     if ru:
         lines += [f"**Виден из РФ:** есть результат у {ru['probed']} из "
                   f"{ru['total']} серверов (виден {ru['ok']}, не виден "
@@ -2388,10 +2537,25 @@ def main():
         for s in deep_list:
             s["alive"] = True
 
+    # --- серверы в России: не отбрасывать за то, что из-за рубежа не видны ---
+    ru_ranges = load_ru_ranges()
+    rescued = 0
+    if ru_ranges:
+        try:
+            n_ru = mark_ru_hosted(servers, ru_ranges)
+            if args.deep:
+                rescued = rescue_ru_hosted(servers, ru_ranges)
+            log(f"[i] Серверов с российским адресом: {n_ru}; спасено от "
+                f"отбраковки (не проверены из-за рубежа): {rescued}")
+        except Exception as e:
+            log(f"[!] Определение серверов в России упало, пропускаю: "
+                f"{type(e).__name__}: {e}")
+
     # --- итоги ---
     alive = [s for s in servers if s["alive"]]
     log(f"[i] Итог в подписке: {len(alive)} серверов "
-        f"(реальный тест: {deep_ok}, только порт: {len(port_only)})")
+        f"(реальный тест: {deep_ok}, только порт: {len(port_only)}, "
+        f"спасено в РФ: {rescued})")
 
     # --- виден ли из России (мягко: сбой = «не знаем», ничего не удаляем) ---
     ru_stats = None
@@ -2688,6 +2852,8 @@ def main():
         "yt_clean": sum(1 for s in alive if s.get("yt") == "clean"),
         "ru": ru_stats,
         "featured": len(featured),
+        "ru_hosted": sum(1 for s in alive if s.get("ru_hosted")),
+        "rescued": rescued,
     }
     report_path = os.path.join(args.out_dir, args.report)
     write_report(report_path, stats)
@@ -2701,6 +2867,12 @@ def main():
             drop_port_by[s["src"]] += 1
         else:
             drop_deep_by[s["src"]] += 1
+    ru_host_by, resc_by = Counter(), Counter()
+    for s in servers:
+        if s["alive"] and s.get("ru_hosted"):
+            ru_host_by[s["src"]] += 1
+        if s.get("rescued"):
+            resc_by[s["src"]] += 1
     yt_tab, gl_cnt = {}, Counter()
     for s in alive:
         c_name = (s.get("exit") or geo.get(s["host"]) or {}).get("c") or "?"
@@ -2721,7 +2893,8 @@ def main():
              "final": len(alive), "bad": bad, "bad_by": bad_by,
              "bad_samples": bad_samples, "drop_port_by": drop_port_by,
              "drop_deep_by": drop_deep_by, "ru": ru_stats, "ru_by": ru_by,
-             "yt_rows": yt_rows, "yt_gl": yt_gl})
+             "yt_rows": yt_rows, "yt_gl": yt_gl,
+             "ru_host_by": ru_host_by, "resc_by": resc_by})
     except Exception as e:
         log(f"[!] sources_report.md не записан: {type(e).__name__}: {e}")
 
@@ -2745,7 +2918,9 @@ def main():
             f"лучших из **{st['final']}** рабочих ({dyn})",
             f"- 🤍 «Белый»: **{st['white']}** · 🖤 «ЧС»: **{st['black']}**",
             f"- ✨ YouTube без рекламы: **{st['yt_clean']}**",
-        ] + ([f"- 🇷🇺 Виден с российских узлов: **{st['ru']['ok']}** из "
+        ] + ([f"- 🇷🇺 Серверов на российских адресах: **{st['ru_hosted']}** "
+              f"(из них не проверено из-за рубежа: {st['rescued']})"]
+             if st.get("ru_hosted") else []) + ([f"- 🇷🇺 Виден с российских узлов: **{st['ru']['ok']}** из "
               f"{st['ru']['probed']} проверенных"] if st.get("ru") else []) + [
             "",
             "| Страна | Рабочих серверов |",
