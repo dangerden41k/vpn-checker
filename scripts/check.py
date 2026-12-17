@@ -2089,8 +2089,9 @@ def write_sources_report(path, ctx):
              "следующего прогона источник не используется. Чтобы вернуть — "
              "убери `#`.", "",
              f"Всего скачано ссылок: **{ctx['links']}**, уникальных "
-             f"серверов: **{ctx['unique']}**, в подписке: "
-             f"**{ctx['final']}**, не разобрано: **{ctx['bad']}**.", "",
+             f"серверов: **{ctx['unique']}**, рабочих: "
+             f"**{ctx['final']}** (в основной подписке — лучшие "
+             f"{BEST_N}), не разобрано: **{ctx['bad']}**.", "",
              head, sep]
     for i in range(n):
         dl = ctx["src_counts"][i] if i < len(ctx["src_counts"]) else 0
