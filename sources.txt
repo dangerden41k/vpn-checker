@@ -6,11 +6,13 @@ https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/con
 https://havenvpnsub.havenvpnsupport.workers.dev/haven :: HavenVPN
 https://raw.githubusercontent.com/Maskkost93/kizyak-vpn-4.0/refs/heads/main/kizyakbeta8.txt :: Кизяк VPN (v8)
 https://github.com/PizdukMod/PizdukVPN/raw/refs/heads/main/Mixer :: ПиздюкVPN (Mixer)
-# [отключён 17.12.2026: 8 живых из 140 уникальных, 72 порта закрыты; вернуть — убрать «# » ниже]
-# https://hub.mos.ru/akelladejavu/bunker/-/raw/main/BEST_LIST.txt :: Bunker (BEST_LIST)
-# https://raw.githubusercontent.com/itsyebekhe/PSG/main/subscriptions/xray/mix :: PSG (xray mix)
+https://hub.mos.ru/akelladejavu/bunker/-/raw/main/BEST_LIST.txt :: Bunker (BEST_LIST)
+https://raw.githubusercontent.com/itsyebekhe/PSG/main/subscriptions/xray/mix :: PSG (xray mix)
 https://raw.githubusercontent.com/luxxuria/harvester/refs/heads/main/non_ru.txt :: Harvester (non-RU)
 https://raw.githubusercontent.com/PizdukMod/PizdukVPN/refs/heads/main/wl :: ПиздюкVPN (wl)
 # [авто-отключён 17.12.2026: источник мёртв несколько прогонов подряд; вернуть — убрать «# » ниже]
 # https://raw.githubusercontent.com/dangerden41k/vpn-checker/data-cache/tunpass_uris.txt :: TunPass (снимок)
 https://raw.githubusercontent.com/zieng2/wl/main/vless_universal.txt :: Универсалка (zieng2)
+
+https://gist.githubusercontent.com/w80861248-byte/cc569bda41570037493a84c7426cd4d0/raw/NokiaVPN :: NokiaVPN
+https://github.com/theakres/VPN/raw/main/all :: TheAkres VPN
