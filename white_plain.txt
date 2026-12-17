@@ -1,13 +1,17 @@
 #profile-title: base64:RGFuZ2VyVlBOINCR0KEg8J+kjQ==
 #profile-update-interval: 3
 #profile-web-page-url: https://github.com/dangerden41k/vpn-checker
-#announce: base64:4pm777iPINCe0LHQvdC+0LLQu9C10L3QviAxNy4xMi4yMDI2IDAzOjI1INCc0KHQmgrwn5SEINCf0YDQvtCy0LXRgNC60LAg0YHQtdGA0LLQtdGA0L7QsiDQutCw0LbQtNGL0LUgMyDRh9Cw0YHQsArinKgg4oCUIFlvdVR1YmUg0LHQtdC3INGA0LXQutC70LDQvNGL
+#announce: base64:4pm777iPINCe0LHQvdC+0LLQu9C10L3QviAxNy4xMi4yMDI2IDA2OjUwINCc0KHQmgrwn5SEINCf0YDQvtCy0LXRgNC60LAg0YHQtdGA0LLQtdGA0L7QsiDQutCw0LbQtNGL0LUgMyDRh9Cw0YHQsArinKgg4oCUIFlvdVR1YmUg0LHQtdC3INGA0LXQutC70LDQvNGL
 
-vless://652c1a22-1b2a-42f0-8b01-16de5ca99da3@leviko-us6876.shopingggg.ir:52014?flow=xtls-rprx-vision&fp=random&pbk=JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s&security=reality&sid=d4b7e8c1a9f2b3e5&sni=cloudflare.com&type=tcp#⚡ Авто-выбор
-vless://7fea49de-12e9-4a44-adf9-a3ada7ad0cfb@lnd.onlysima.com:443?encryption=none&flow=xtls-rprx-vision&pbk=b37GrLGzRXFdfchR788vCQHIe4bFPgH0TWgsRWXDUm4&security=reality&sni=lnd.onlysima.com&type=tcp#🇬🇧 Британия — Лондон
+vless://652c1a22-1b2a-42f0-8b01-16de5ca99da3@leviko-us6876.shopingggg.ir:52014?security=reality&type=tcp&sni=cloudflare.com&fp=random&flow=xtls-rprx-vision&sid=d4b7e8c1a9f2b3e5&pbk=JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s#⚡ Авто-выбор
 vless://b8cd379e-a275-4893-b6ee-4d45f8d36b9d@gm.omgcloud.ru:443?encryption=none&flow=xtls-rprx-vision&pbk=itsS6za7iFNd95yoam90fiLq9zrm80YEP4oKyxyAMHI&security=reality&sni=gm.omgcloud.ru&type=tcp#🇩🇪 Германия — Франкфурт-на-Майне ✨
-ss://YWVzLTI1Ni1nY206WlJwZ2FCZUd4dEVOSVhndmhwa1pCS3o5R25XUlMyZFljeDlPK2EyaXdOND0=@leviko-eg7467.shopingggg.ir:19999#🇪🇬 Египет — Каир
+ss://YWVzLTI1Ni1nY206WlJwZ2FCZUd4dEVOSVhndmhwa1pCS3o5R25XUlMyZFljeDlPK2EyaXdOND0@leviko-eg7467.shopingggg.ir:19999#🇪🇬 Египет — Каир
+vless://55eb34d8-5d1a-4417-9ef8-93d7afdbf721@31.77.75.78.sslip.io:443?flow=xtls-rprx-vision&security=reality&sni=31.77.75.78.sslip.io&fp=firefox&pbk=IWIGuMLNBDucKMkJA7oPvZJZmi7jJC8Xv58X6-G6rGY&sid=b4a7f5129e10f1eb#🇵🇱 Польша — Варшава ✨
 vless://55eb34d8-5d1a-4417-9ef8-93d7afdbf721@31.77.75.78.sslip.io:2053?encryption=none&extra=%7B%22mode%22%3A%22auto%22%2C%22xPaddingBytes%22%3A%22100-1000%22%7D&fp=firefox&host=&mode=auto&path=%2Fxhttp&pbk=ukr8_jwVhr58inCvvoaIa-I9yy5cDCPIKlb6nRdqczA&security=reality&sid=57a5975596&sni=31.77.75.78.sslip.io&spx=%2F812cd62aad12da2&support-x25519mlkem768=true&type=xhttp&x_padding_bytes=100-1000#🇵🇱 Польша — Варшава
-vless://652c1a22-1b2a-42f0-8b01-16de5ca99da3@leviko-us6876.shopingggg.ir:52014?flow=xtls-rprx-vision&fp=random&pbk=JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s&security=reality&sid=d4b7e8c1a9f2b3e5&sni=cloudflare.com&type=tcp#🇺🇸 США — Бостон
-vless://b9bfa54d-bc44-4592-a6d6-89a9665d286f@edge.bookmai.com:443?flow=xtls-rprx-vision&fp=ios&pbk=SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc&security=reality&sni=mother-earth.fyi&type=tcp#🇫🇷 Франция — Рубе
+ss://YWVzLTI1Ni1nY206WlJwZ2FCZUd4dEVOSVhndmhwa1pCS3o5R25XUlMyZFljeDlPK2EyaXdOND0=@leviko-us0193.shopingggg.ir:19999#🇺🇸 США — Бостон
+vless://652c1a22-1b2a-42f0-8b01-16de5ca99da3@leviko-us6876.shopingggg.ir:52014?security=reality&type=tcp&sni=cloudflare.com&fp=random&flow=xtls-rprx-vision&sid=d4b7e8c1a9f2b3e5&pbk=JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s#🇺🇸 США — Бостон 2
+vless://53a44f0c-a480-4042-802c-92e796ed77c9@cdn-usa.peregrine-sub.net:25323?security=reality&encryption=none&pbk=MV2M8Vs3Gkznnm9OZXaPzkqU04IgY6j-a6bJBTy6Hl4&headerType=&fp=chrome&type=tcp&flow=xtls-rprx-vision&sni=cdn-usa.peregrine-sub.net&sid=9b4f3c3936a17085#🇺🇸 США — Энглвуд-Клифс ✨
+hysteria2://ff7af332-575f-4078-b4cc-0c6945a90fa6@66.90.116.144:443?sni=app.streamru30.net&insecure=1#🇸🇬 Сингапур — Сингапур ✨
+vless://652c1a22-1b2a-42f0-8b01-16de5ca99da3@leviko-fi2936.shopingggg.ir:52014?security=reality&type=tcp&sni=cloudflare.com&fp=chrome&flow=xtls-rprx-vision&sid=d4b7e8c1a9f2b3e5&pbk=JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s#🇫🇮 Финляндия — Хельсинки
+vless://b9bfa54d-bc44-4592-a6d6-89a9665d286f@edge.bookmai.com:443?security=reality&encryption=none&pbk=SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc&headerType=none&fp=chrome&type=tcp&flow=xtls-rprx-vision&sni=mother-earth.fyi#🇫🇷 Франция — Рубе
 vless://db9f5fea-f089-4cba-8c14-c0ad84e12d5e@support.sber.work:8443?encryption=none&type=grpc&security=reality&serviceName=stats&sni=support.sber.work&fp=firefox&pbk=z1LOEoMRhLNn8Rwp5jqBubp87XzFDeH6U_Bl4NUe4nY&sid=f0fdaa8d14c05574#🇸🇪 Швеция — Стокгольм
