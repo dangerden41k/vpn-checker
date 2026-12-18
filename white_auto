@@ -63,7 +63,7 @@
   "loglevel": "warning"
  },
  "meta": {
-  "serverDescription": "♻️ Обновлено 18.12 22:34 МСК"
+  "serverDescription": "♻️ Обновлено 19.12 02:39 МСК"
  },
  "outbounds": [
   {
@@ -102,6 +102,37 @@
    "settings": {
     "vnext": [
      {
+      "address": "gm.omgcloud.ru",
+      "port": 443,
+      "users": [
+       {
+        "id": "b8cd379e-a275-4893-b6ee-4d45f8d36b9d",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "gm.omgcloud.ru",
+     "fingerprint": "chrome",
+     "publicKey": "itsS6za7iFNd95yoam90fiLq9zrm80YEP4oKyxyAMHI",
+     "shortId": "",
+     "show": false,
+     "spiderX": "/"
+    }
+   },
+   "tag": "auto-node-2"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
       "address": "nlne57.skiki.pro",
       "port": 2443,
       "users": [
@@ -126,7 +157,7 @@
      "spiderX": "/"
     }
    },
-   "tag": "auto-node-2"
+   "tag": "auto-node-3"
   },
   {
    "protocol": "vless",
@@ -157,37 +188,6 @@
      "spiderX": "/"
     }
    },
-   "tag": "auto-node-3"
-  },
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "gm.omgcloud.ru",
-      "port": 443,
-      "users": [
-       {
-        "id": "b8cd379e-a275-4893-b6ee-4d45f8d36b9d",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "gm.omgcloud.ru",
-     "fingerprint": "chrome",
-     "publicKey": "itsS6za7iFNd95yoam90fiLq9zrm80YEP4oKyxyAMHI",
-     "shortId": "",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
    "tag": "auto-node-4"
   },
   {
@@ -195,167 +195,34 @@
    "settings": {
     "vnext": [
      {
-      "address": "xjg4zfya30.nextcloud.slowcozy.app",
+      "address": "api-05.maxcdn.lc",
       "port": 443,
       "users": [
        {
-        "id": "1faf34a0-4182-73c4-9db7-545d5ed49723",
+        "id": "ada7e824-5efe-46f9-bbe9-0568f7798800",
         "encryption": "none",
-        "flow": "xtls-rprx-vision"
+        "flow": null
        }
       ]
      }
     ]
    },
    "streamSettings": {
-    "network": "tcp",
+    "network": "grpc",
     "security": "reality",
     "realitySettings": {
-     "serverName": "usw.org",
+     "serverName": "api-05.maxcdn.lc",
      "fingerprint": "firefox",
-     "publicKey": "gCKnSh8NVHxZ9G1H6yJk2V8c1PgsKe69JM1kT9l0GlQ",
-     "shortId": "3c49",
+     "publicKey": "w_hrubefrDzoh5rEB3jFTx4j-t7o1HMyyo1bAE1a8D0",
+     "shortId": "316d0a3751f3122d",
      "show": false,
      "spiderX": "/"
+    },
+    "grpcSettings": {
+     "serviceName": "google.storage.v2.Storage"
     }
    },
    "tag": "auto-node-5"
-  },
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "lve.chick-chirik.com",
-      "port": 443,
-      "users": [
-       {
-        "id": "fe46a700-2331-4940-9b05-21c9d5ae87b1",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "lv-forward-test.chick-chirik.com",
-     "fingerprint": "chrome",
-     "publicKey": "OO9Wo9lS8krZGRCqE7LfulT1ge4yUvWL18npqlswynI",
-     "shortId": "14cb261561314187",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
-   "tag": "auto-node-6"
-  },
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "smallyak.com",
-      "port": 2053,
-      "users": [
-       {
-        "id": "ecf8ecaa-2a11-43ac-93fb-8b02a11f4668",
-        "encryption": "none",
-        "flow": null
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "ws",
-    "security": "tls",
-    "tlsSettings": {
-     "serverName": "smallyak.com",
-     "fingerprint": "chrome",
-     "allowInsecure": true,
-     "alpn": [
-      "http/1.1"
-     ]
-    },
-    "wsSettings": {
-     "path": "/api/v2/events",
-     "headers": {
-      "Host": "smallyak.com"
-     }
-    }
-   },
-   "tag": "auto-node-7"
-  },
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "az-ru.anti-zapret.com",
-      "port": 443,
-      "users": [
-       {
-        "id": "9d4683bb-2bf0-449e-a1c5-6eb6ccf9e061",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "ru.srv.anti-zapret.com",
-     "fingerprint": "firefox",
-     "publicKey": "0AVsyS7udTbxKRdSyQ2rtFC63icDQOVWq8FvAhhU-WY",
-     "shortId": "cbb0a5c1dc905505",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
-   "tag": "auto-node-8"
-  },
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "slimelk.com",
-      "port": 443,
-      "users": [
-       {
-        "id": "ecf8ecaa-2a11-43ac-93fb-8b02a11f4668",
-        "encryption": "none",
-        "flow": null
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "xhttp",
-    "security": "tls",
-    "tlsSettings": {
-     "serverName": "dearsail.com",
-     "fingerprint": "chrome",
-     "allowInsecure": true,
-     "alpn": [
-      "http/1.1",
-      "h2"
-     ]
-    },
-    "xhttpSettings": {
-     "path": "/api/v1/upload",
-     "host": "dearsail.com",
-     "mode": "auto"
-    }
-   },
-   "tag": "auto-node-9"
   },
   {
    "protocol": "freedom",
