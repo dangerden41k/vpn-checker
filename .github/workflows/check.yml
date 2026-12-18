@@ -28,13 +28,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Приватное хранилище: источники, состояние и отчёты лежат в ПРИВАТНОМ
+      # репозитории vpn-checker-private (доступ — секрет PRIVATE_PAT), а не
+      # в публичной ветке. Пока секрета нет, работает старая схема (ветка
+      # data-cache), и она публична.
+      - name: Приватное хранилище
+        id: priv
+        env:
+          PRIVATE_PAT: ${{ secrets.PRIVATE_PAT }}
+        run: |
+          rm -rf /tmp/priv
+          if [ -z "$PRIVATE_PAT" ]; then
+            echo "mode=legacy" >> "$GITHUB_OUTPUT"
+            echo "[i] секрет PRIVATE_PAT не задан — старая схема (служебная ветка, она публична)"
+          elif git clone -q "https://x-access-token:${PRIVATE_PAT}@github.com/dangerden41k/vpn-checker-private.git" /tmp/priv 2>/dev/null; then
+            echo "mode=private" >> "$GITHUB_OUTPUT"
+            echo "[i] приватное хранилище подключено"
+          else
+            echo "mode=broken" >> "$GITHUB_OUTPUT"
+            echo "::warning::PRIVATE_PAT задан, но приватный репозиторий не склонировался — состояние сохраняться не будет"
+          fi
+
       # Троттлинг: когда была последняя проверка? Время берём из state.json
-      # на служебной ветке data-cache (туда его пишет шаг «Состояние прогона»).
+      # (приватное хранилище; в старом режиме — ветка data-cache).
       - name: Троттлинг 3 часа
         id: fresh
+        env:
+          MODE: ${{ steps.priv.outputs.mode }}
         run: |
-          git fetch -q origin data-cache 2>/dev/null || true
-          LAST=$( (git show FETCH_HEAD:state.json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin)['t'])") || echo "1970-01-01 00:00:00")
+          LAST="1970-01-01 00:00:00"
+          if [ "$MODE" = "private" ]; then
+            LAST=$(python3 -c "import json;print(json.load(open('/tmp/priv/state.json'))['t'])" 2>/dev/null || echo "$LAST")
+          else
+            git fetch -q origin data-cache 2>/dev/null || true
+            LAST=$( (git show FETCH_HEAD:state.json 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin)['t'])") || echo "$LAST")
+          fi
           AGE=$(( $(date -u +%s) - $(date -u -d "$LAST UTC" +%s) ))
           REM=0
           if [ "$AGE" -lt 10800 ]; then REM=$(( 10800 - AGE )); fi
@@ -80,36 +108,46 @@ jobs:
           echo "[i] пауза ${D}с"
           sleep "$D"
 
-      - name: Источники (секреты или служебная ветка data-cache)
+      - name: Источники и состояние
         if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
         env:
           SOURCES_LIST: ${{ secrets.SOURCES_LIST }}
-          TUNPASS_URIS: ${{ secrets.TUNPASS_URIS }}
+          MODE: ${{ steps.priv.outputs.mode }}
         run: |
-          git fetch -q origin data-cache 2>/dev/null || true
-          OK=""
-          # приоритет у ветки data-cache: sources.txt там правят руками
-          # (# в начале строки отключает источник), секрет — запасной
-          if git show FETCH_HEAD:sources.txt > sources.txt 2>/dev/null; then
-            echo "[i] источники: из служебной ветки data-cache"
-            OK=1
-          elif [ -n "$SOURCES_LIST" ]; then
-            printf '%s\n' "$SOURCES_LIST" > sources.txt
-            echo "[i] источники: из секрета"
-            OK=1
-          fi
-          [ -n "$OK" ] || { echo "::error::Нет ни секрета SOURCES_LIST, ни ветки data-cache с sources.txt"; exit 1; }
-          # снимок серверов авто-выбора tunpass: сначала секрет (приватно),
-          # иначе файл со служебной ветки (пока секрет не заведён)
-          if [ -n "$TUNPASS_URIS" ]; then
-            printf '%s\n' "$TUNPASS_URIS" > tunpass_uris.txt
-            echo "[i] tunpass: из секрета"
+          if [ "$MODE" = "private" ]; then
+            git -C /tmp/priv fetch -q --depth 1 origin main 2>/dev/null && git -C /tmp/priv reset -q --hard FETCH_HEAD || true
+            if [ ! -f /tmp/priv/sources.txt ]; then
+              echo "[i] приватное хранилище пустое — первичное наполнение"
+              git fetch -q origin data-cache
+              git archive FETCH_HEAD | tar -x -C /tmp/priv
+              python3 scripts/bootstrap_private.py /tmp/priv
+              ( cd /tmp/priv \
+                && git config user.name "dangervpn-bot" \
+                && git config user.email "dangervpn-bot@users.noreply.github.com" \
+                && git add -A && git commit -q -m "initial: первичное наполнение" \
+                && git push -q origin HEAD:main ) || echo "::warning::первичное наполнение не записалось"
+            fi
+            cp /tmp/priv/sources.txt sources.txt
+            if [ -f /tmp/priv/snapshot.txt ]; then cp /tmp/priv/snapshot.txt snapshot.txt; else : > snapshot.txt; fi
+            cp /tmp/priv/state.json state.json 2>/dev/null || rm -f state.json
+            echo "[i] источники и состояние: из приватного хранилища"
           else
-            git show FETCH_HEAD:tunpass_uris.txt > tunpass_uris.txt 2>/dev/null || touch tunpass_uris.txt
-            echo "[i] tunpass: из ветки data-cache (заведи секрет TUNPASS_URIS, чтобы убрать его из ветки)"
+            git fetch -q origin data-cache 2>/dev/null || true
+            OK=""
+            # приоритет у ветки data-cache: sources.txt там правят руками
+            # (# в начале строки отключает источник), секрет — запасной
+            if git show FETCH_HEAD:sources.txt > sources.txt 2>/dev/null; then
+              echo "[i] источники: из служебной ветки data-cache"
+              OK=1
+            elif [ -n "$SOURCES_LIST" ]; then
+              printf '%s\n' "$SOURCES_LIST" > sources.txt
+              echo "[i] источники: из секрета"
+              OK=1
+            fi
+            [ -n "$OK" ] || { echo "::error::Нет источников: ни приватного хранилища, ни секрета SOURCES_LIST, ни ветки data-cache"; exit 1; }
+            # состояние прошлого прогона (для «динамики» в README)
+            git show FETCH_HEAD:state.json > state.json 2>/dev/null || rm -f state.json
           fi
-          # состояние прошлого прогона (для «динамики» в README)
-          git show FETCH_HEAD:state.json > state.json 2>/dev/null || rm -f state.json
 
       - name: Установка движков проверки (Xray-core + sing-box)
         if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
@@ -154,78 +192,56 @@ jobs:
           echo "::warning::не удалось запушить результаты за 3 попытки — они остались в логе прогона"
           exit 0
 
-      - name: Состояние прогона -> служебная ветка data-cache
+      # Состояние, отчёты и обновление списка источников. В режиме private
+      # всё уходит в приватный репозиторий (публично ничего не остаётся);
+      # в старом режиме (секрет не задан) — в публичную ветку data-cache.
+      - name: Состояние и отчёты
         if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODE: ${{ steps.priv.outputs.mode }}
         run: |
           [ -f state.json ] || exit 0
-          git clone -q --depth 1 --branch data-cache \
-            "https://x-access-token:${GH_TOKEN}@github.com/dangerden41k/vpn-checker.git" /tmp/dc 2>/dev/null || exit 0
-          cp state.json /tmp/dc/state.json
-          # отчёт по источникам и список отбракованных — туда же, где
-          # sources.txt: смотреть и править в одном месте
-          for f in sources_report.md dropped.txt; do
-            [ -f "$f" ] && cp "$f" "/tmp/dc/$f"
-          done
-          # мёртвые 5+ прогонов подряд источники — в комментарии
-          if [ -f sources_disable.txt ] && [ -f /tmp/dc/sources.txt ]; then
-            python3 scripts/disable_sources.py /tmp/dc/sources.txt sources_disable.txt || true
+          if [ "$MODE" = "private" ]; then
+            git -C /tmp/priv fetch -q --depth 1 origin main 2>/dev/null && git -C /tmp/priv reset -q --hard FETCH_HEAD || true
+            cp state.json /tmp/priv/state.json
+            for f in sources_report.md dropped.txt stats_report.md; do
+              [ -f "$f" ] && cp "$f" "/tmp/priv/$f"
+            done
+            # мёртвые 5+ прогонов подряд источники — в комментарии
+            if [ -f sources_disable.txt ] && [ -f /tmp/priv/sources.txt ]; then
+              python3 scripts/disable_sources.py /tmp/priv/sources.txt sources_disable.txt || true
+            fi
+            cd /tmp/priv
+            git config user.name "dangervpn-bot"
+            git config user.email "dangervpn-bot@users.noreply.github.com"
+            git add -A
+            git diff --cached --quiet || git commit -q -m "state: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            for i in 1 2 3; do
+              git push -q origin HEAD:main && exit 0
+              git fetch -q --depth 1 origin main && git rebase -q FETCH_HEAD || break
+              sleep 5
+            done
+            echo "::warning::состояние не записалось в приватное хранилище"
+          elif [ "$MODE" = "legacy" ]; then
+            git clone -q --depth 1 --branch data-cache \
+              "https://x-access-token:${GH_TOKEN}@github.com/dangerden41k/vpn-checker.git" /tmp/dc 2>/dev/null || exit 0
+            cp state.json /tmp/dc/state.json
+            for f in sources_report.md dropped.txt; do
+              [ -f "$f" ] && cp "$f" "/tmp/dc/$f"
+            done
+            if [ -f sources_disable.txt ] && [ -f /tmp/dc/sources.txt ]; then
+              python3 scripts/disable_sources.py /tmp/dc/sources.txt sources_disable.txt || true
+            fi
+            cd /tmp/dc
+            git config user.name "dangervpn-bot"
+            git config user.email "dangervpn-bot@users.noreply.github.com"
+            git add state.json sources.txt
+            for f in sources_report.md dropped.txt; do
+              [ -f "$f" ] && git add "$f"
+            done
+            git diff --cached --quiet || git commit -m "state: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            git push -q origin data-cache || true
+          else
+            echo "[i] приватное хранилище недоступно — состояние не сохраняю"
           fi
-          cd /tmp/dc
-          git config user.name "dangervpn-bot"
-          git config user.email "dangervpn-bot@users.noreply.github.com"
-          git add state.json sources.txt
-          for f in sources_report.md dropped.txt; do
-            [ -f "$f" ] && git add "$f"
-          done
-          git diff --cached --quiet || git commit -m "state: $(date -u '+%Y-%m-%d %H:%M UTC')"
-          git push -q origin data-cache || true
-
-      # Внутренний отчёт (источники, отбраковка, расклад) — в ПРИВАТНЫЙ
-      # репозиторий. Публиковать его здесь нельзя: репо публичный, его
-      # главную страницу видят все. Требуется секрет STATUS_PAT (PAT с
-      # доступом к vpn-checker-status).
-      - name: Внутренний отчёт -> приватный репозиторий
-        if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
-        env:
-          STATUS_PAT: ${{ secrets.STATUS_PAT }}
-        run: |
-          if [ ! -f stats_report.md ] || [ -z "$STATUS_PAT" ]; then
-            echo "[i] нет stats_report.md или секрета STATUS_PAT — отчёт не публикую"
-            exit 0
-          fi
-          git clone -q --depth 1 \
-            "https://x-access-token:${STATUS_PAT}@github.com/dangerden41k/vpn-checker-status.git" \
-            /tmp/vcs || { echo "::warning::не склонировался приватный репозиторий отчёта"; exit 0; }
-          cp stats_report.md /tmp/vcs/stats_report.md
-          cd /tmp/vcs
-          git config user.name "dangervpn-bot"
-          git config user.email "dangervpn-bot@users.noreply.github.com"
-          git add stats_report.md
-          git diff --cached --quiet || git commit -m "report: $(date -u '+%Y-%m-%d %H:%M UTC')"
-          git push -q || true
-
-      # Запасной канал до заведения секрета: отчёт как артефакт прогона
-      # (скачивание артефактов у GitHub требует входа в аккаунт).
-      - name: Отчёт -> артефакт прогона
-        if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
-        uses: actions/upload-artifact@v4
-        with:
-          name: stats_report
-          path: stats_report.md
-          retention-days: 90
-          if-no-files-found: ignore
-
-      # Самоподдерживающаяся цепочка: каждый цепочный прогон запускает
-      # следующий (тот спит до срока, проверяет и запускает новый). Даже
-      # если проверка упала — цепочка продолжается, следующий прогон
-      # повторит попытку. Умирает только если Actions выключат целиком.
-      - name: Продолжение цепочки
-        if: always() && !cancelled() && github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh workflow run check.yml --ref main \
-            && echo "[i] следующий прогон цепочки запущен" \
-            || echo "::warning::не удалось запустить следующий прогон цепочки — перезапусти вручную: Actions -> VPN check -> Run workflow"

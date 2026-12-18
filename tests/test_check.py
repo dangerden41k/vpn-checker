@@ -257,3 +257,17 @@ def test_pick_diverse_keeps_ru_nodes(c):
     nodes = [_node(i) for i in range(50)] + [_node(900 + i, ru_hosted=True) for i in range(30)]
     out = c.pick_diverse(nodes, total=40, ru_min=20, per_kind=5)
     assert sum(1 for so in out if so[0]["ru_hosted"]) == 20 and len(out) == 40
+
+
+def test_bootstrap_private_moves_snapshot(tmp_path):
+    (tmp_path / "sources.txt").write_text(
+        "# Список источников\nhttps://a.example/x :: Внешний\n"
+        "https://raw.githubusercontent.com/dangerden41k/vpn-checker/data-cache/own_list.txt :: Свой снимок\n",
+        encoding="utf-8")
+    (tmp_path / "own_list.txt").write_text("vless://x@h:1#a\n", encoding="utf-8")
+    subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "bootstrap_private.py"),
+                    str(tmp_path)], check=True, capture_output=True)
+    txt = (tmp_path / "sources.txt").read_text(encoding="utf-8")
+    assert "file:snapshot.txt :: Свой снимок" in txt and "raw.githubusercontent" not in txt
+    assert "https://a.example/x :: Внешний" in txt
+    assert (tmp_path / "snapshot.txt").exists() and not (tmp_path / "own_list.txt").exists()

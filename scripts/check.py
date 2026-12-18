@@ -951,7 +951,7 @@ def b64d(s):
 def outbound_uri(o):
     """Outbound из JSON-подписки -> ссылка vless:// / vmess:// / trojan:// /
     ss://. Понимает оба формата: Xray-core (protocol/settings/streamSettings,
-    как у HavenVPN на workers.dev) и sing-box (type/tls/transport)."""
+    как у части провайдеров на workers.dev) и sing-box (type/tls/transport)."""
     if "protocol" in o:  # Xray-core
         proto = (o.get("protocol") or "").lower()
         st = o.get("settings") or {}
@@ -1139,7 +1139,7 @@ def json_links(body):
 def links_from_body(body):
     """Тело подписки (plain или base64) -> список ссылок."""
     body = body.strip().lstrip("\ufeff")
-    # JSON-подписка (HavenVPN workers.dev отдаёт Xray-core JSON) -> сами
+    # JSON-подписка (часть провайдеров на workers.dev отдаёт Xray-core JSON) -> сами
     # собираем ссылки из outbound'ов
     if body[:1] in "[{":
         sb = json_links(body)
@@ -2212,7 +2212,7 @@ def mask_link(ln):
 
 def write_sources_report(path, ctx):
     """sources_report.md — для человека: какой источник что дал и что не
-    разобралось. Лежит в ветке data-cache рядом с sources.txt (там же его
+    разобралось. Лежит в приватном репозитории рядом с sources.txt (там же его
     и правят: # в начале строки отключает источник)."""
     names, n = ctx["names"], len(ctx["names"])
     ru = ctx.get("ru")
@@ -2227,7 +2227,7 @@ def write_sources_report(path, ctx):
     head += " Статус |"
     sep += " --- |"
     lines = [f"# Отчёт по источникам — {ctx['time']} МСК", "",
-             "**Как убрать источник:** открой `sources.txt` в этой ветке "
+             "**Как убрать источник:** открой `sources.txt` в этом репозитории "
              "(кнопка ✏️), поставь `#` в начале его строки, сохрани — со "
              "следующего прогона источник не используется. Чтобы вернуть — "
              "убери `#`.", "",
@@ -2612,8 +2612,8 @@ def main():
     if to_disable:
         with open(dis_path, "w", encoding="utf-8") as f:
             f.write("\n".join(to_disable) + "\n")
-        log(f"[!] Мёртвые источники ({SRC_DEAD_RUNS}+ прогонов подряд), "
-            f"будут отключены: {', '.join(to_disable)}")
+        log(f"[!] Мёртвых источников ({SRC_DEAD_RUNS}+ прогонов подряд): "
+            f"{len(to_disable)} — будут отключены (имена только в приватном отчёте)")
     elif os.path.exists(dis_path):
         os.unlink(dis_path)
 
@@ -2927,9 +2927,7 @@ def main():
             "| --- | --- |",
             rows,
             "",
-            "Расклад по источникам, нераспознанные ссылки и отбраковка — в "
-            "[sources_report.md](https://github.com/dangerden41k/vpn-checker/"
-            "blob/data-cache/sources_report.md) (ветка data-cache).",
+
             "<!-- stats:end -->",
         ])
         if os.path.exists(path):
