@@ -3,7 +3,8 @@
 # Строки, начинающиеся с #, — комментарии.
 
 https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs_base64.txt :: 0xRadikal (verified)
-https://havenvpnsub.havenvpnsupport.workers.dev/haven :: HavenVPN
+# [авто-отключён 19.12.2026: источник мёртв несколько прогонов подряд; вернуть — убрать «# » ниже]
+# https://havenvpnsub.havenvpnsupport.workers.dev/haven :: HavenVPN
 https://raw.githubusercontent.com/Maskkost93/kizyak-vpn-4.0/refs/heads/main/kizyakbeta8.txt :: Кизяк VPN (v8)
 https://github.com/PizdukMod/PizdukVPN/raw/refs/heads/main/Mixer :: ПиздюкVPN (Mixer)
 # [отключён 18.12.2026: не скачивается с серверов GitHub (сайт, видимо, закрыт для зарубежных адресов); вернуть — убрать «# » ниже]
