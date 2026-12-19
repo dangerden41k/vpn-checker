@@ -63,40 +63,9 @@
   "loglevel": "warning"
  },
  "meta": {
-  "serverDescription": "♻️ Обновлено 19.12 02:39 МСК"
+  "serverDescription": "♻️ Обновлено 19.12 11:31 МСК"
  },
  "outbounds": [
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "0dbe20t.pl9.pellwick.top",
-      "port": 443,
-      "users": [
-       {
-        "id": "cd4d6821-8096-4f63-b853-9e587d72dadc",
-        "encryption": "none",
-        "flow": null
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "0dbe20t.pl9.pellwick.top",
-     "fingerprint": "chrome",
-     "publicKey": "NZUxn8OHbUou4yBh1fE0XN1F2n6qjxYRh0P1AvUtDhM",
-     "shortId": "a0b179dd8354b7b2",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
-   "tag": "auto-node-1"
-  },
   {
    "protocol": "vless",
    "settings": {
@@ -126,7 +95,7 @@
      "spiderX": "/"
     }
    },
-   "tag": "auto-node-2"
+   "tag": "auto-node-1"
   },
   {
    "protocol": "vless",
@@ -157,7 +126,7 @@
      "spiderX": "/"
     }
    },
-   "tag": "auto-node-3"
+   "tag": "auto-node-2"
   },
   {
    "protocol": "vless",
@@ -188,18 +157,18 @@
      "spiderX": "/"
     }
    },
-   "tag": "auto-node-4"
+   "tag": "auto-node-3"
   },
   {
    "protocol": "vless",
    "settings": {
     "vnext": [
      {
-      "address": "api-05.maxcdn.lc",
+      "address": "0dbe20t.pl9.pellwick.top",
       "port": 443,
       "users": [
        {
-        "id": "ada7e824-5efe-46f9-bbe9-0568f7798800",
+        "id": "cd4d6821-8096-4f63-b853-9e587d72dadc",
         "encryption": "none",
         "flow": null
        }
@@ -208,21 +177,85 @@
     ]
    },
    "streamSettings": {
-    "network": "grpc",
+    "network": "tcp",
     "security": "reality",
     "realitySettings": {
-     "serverName": "api-05.maxcdn.lc",
-     "fingerprint": "firefox",
-     "publicKey": "w_hrubefrDzoh5rEB3jFTx4j-t7o1HMyyo1bAE1a8D0",
-     "shortId": "316d0a3751f3122d",
+     "serverName": "0dbe20t.pl9.pellwick.top",
+     "fingerprint": "chrome",
+     "publicKey": "NZUxn8OHbUou4yBh1fE0XN1F2n6qjxYRh0P1AvUtDhM",
+     "shortId": "a0b179dd8354b7b2",
      "show": false,
      "spiderX": "/"
-    },
-    "grpcSettings": {
-     "serviceName": "google.storage.v2.Storage"
+    }
+   },
+   "tag": "auto-node-4"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "lve.chick-chirik.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "fe46a700-2331-4940-9b05-21c9d5ae87b1",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "lv-forward-test.chick-chirik.com",
+     "fingerprint": "firefox",
+     "publicKey": "OO9Wo9lS8krZGRCqE7LfulT1ge4yUvWL18npqlswynI",
+     "shortId": "14cb261561314187",
+     "show": false,
+     "spiderX": "/"
     }
    },
    "tag": "auto-node-5"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "r9.pythonmakemigreat.wiki",
+      "port": 8443,
+      "users": [
+       {
+        "id": "f8d52ece-fad4-478d-875d-df6eed3befa7",
+        "encryption": "none",
+        "flow": null
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "stream.study.golangwikito.cfd",
+     "fingerprint": "edge",
+     "publicKey": "QrNs0ew7snHqLfpVXS9RAhlRzgAzzGZK9fXmDcx9xHI",
+     "shortId": "",
+     "show": false,
+     "spiderX": "/"
+    },
+    "xhttpSettings": {
+     "path": "/",
+     "host": "r9.pythonmakemigreat.wiki",
+     "mode": "packet-up"
+    }
+   },
+   "tag": "auto-node-6"
   },
   {
    "protocol": "freedom",
