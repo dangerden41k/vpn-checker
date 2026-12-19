@@ -63,40 +63,9 @@
   "loglevel": "warning"
  },
  "meta": {
-  "serverDescription": "♻️ Обновлено 19.12 11:31 МСК"
+  "serverDescription": "♻️ Обновлено 19.12 15:59 МСК"
  },
  "outbounds": [
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "gm.omgcloud.ru",
-      "port": 443,
-      "users": [
-       {
-        "id": "b8cd379e-a275-4893-b6ee-4d45f8d36b9d",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "gm.omgcloud.ru",
-     "fingerprint": "chrome",
-     "publicKey": "itsS6za7iFNd95yoam90fiLq9zrm80YEP4oKyxyAMHI",
-     "shortId": "",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
-   "tag": "auto-node-1"
-  },
   {
    "protocol": "vless",
    "settings": {
@@ -126,7 +95,7 @@
      "spiderX": "/"
     }
    },
-   "tag": "auto-node-2"
+   "tag": "auto-node-1"
   },
   {
    "protocol": "vless",
@@ -157,20 +126,20 @@
      "spiderX": "/"
     }
    },
-   "tag": "auto-node-3"
+   "tag": "auto-node-2"
   },
   {
    "protocol": "vless",
    "settings": {
     "vnext": [
      {
-      "address": "0dbe20t.pl9.pellwick.top",
+      "address": "se.shahankhan.ir",
       "port": 443,
       "users": [
        {
-        "id": "cd4d6821-8096-4f63-b853-9e587d72dadc",
+        "id": "3a01987c-3c82-410f-aee8-73a839456dfe",
         "encryption": "none",
-        "flow": null
+        "flow": "xtls-rprx-vision"
        }
       ]
      }
@@ -180,10 +149,41 @@
     "network": "tcp",
     "security": "reality",
     "realitySettings": {
-     "serverName": "0dbe20t.pl9.pellwick.top",
+     "serverName": "www.cloudflare.com",
      "fingerprint": "chrome",
-     "publicKey": "NZUxn8OHbUou4yBh1fE0XN1F2n6qjxYRh0P1AvUtDhM",
-     "shortId": "a0b179dd8354b7b2",
+     "publicKey": "WIglzuPsw6FmC--NB7eQ-KcSvYEFSF-y_iMn7WxYMWQ",
+     "shortId": "48f26c013f",
+     "show": false,
+     "spiderX": "/67ed07bcf330ea5"
+    }
+   },
+   "tag": "auto-node-3"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "jdwacdi.cvewfjg.shop",
+      "port": 443,
+      "users": [
+       {
+        "id": "711c018e-2692-4aa8-93f3-544d83fcd16c",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "www.cloudflare.com",
+     "fingerprint": "chrome",
+     "publicKey": "HyVSZ2OyySwXT-xRhTAqoiuYflIaj_b0Jxm7S1Iq9hs",
+     "shortId": "7a76f3c4b9dd",
      "show": false,
      "spiderX": "/"
     }
@@ -212,7 +212,7 @@
     "security": "reality",
     "realitySettings": {
      "serverName": "lv-forward-test.chick-chirik.com",
-     "fingerprint": "firefox",
+     "fingerprint": "chrome",
      "publicKey": "OO9Wo9lS8krZGRCqE7LfulT1ge4yUvWL18npqlswynI",
      "shortId": "14cb261561314187",
      "show": false,
@@ -256,6 +256,151 @@
     }
    },
    "tag": "auto-node-6"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "a1.de.olinvpn.store",
+      "port": 443,
+      "users": [
+       {
+        "id": "8df3f2b4-e5c1-4eb9-b4fc-31fb162644cd",
+        "encryption": "none",
+        "flow": null
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "a1.de.olinvpn.store",
+     "fingerprint": "firefox",
+     "allowInsecure": true,
+     "alpn": [
+      "h2",
+      "http/1.1"
+     ]
+    },
+    "xhttpSettings": {
+     "path": "/api/getFile/",
+     "host": "a1.de.olinvpn.store",
+     "mode": "packet-up"
+    }
+   },
+   "tag": "auto-node-7"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "f926f3dc9431ce39.topology.gslb.yccdn.ru",
+      "port": 443,
+      "users": [
+       {
+        "id": "0c6f3b22-05e1-4986-9ba7-0164715dcfb6",
+        "encryption": "none",
+        "flow": null
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "cdn-ya.shamanapp.online",
+     "fingerprint": "firefox",
+     "allowInsecure": true,
+     "alpn": [
+      "h2",
+      "http/1.1"
+     ]
+    },
+    "xhttpSettings": {
+     "path": "/media/hls/720p/",
+     "host": "cdn-ya.shamanapp.online",
+     "mode": "packet-up"
+    }
+   },
+   "tag": "auto-node-8"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "smallyak.com",
+      "port": 2053,
+      "users": [
+       {
+        "id": "ecf8ecaa-2a11-43ac-93fb-8b02a11f4668",
+        "encryption": "none",
+        "flow": null
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "smallyak.com",
+     "fingerprint": "chrome",
+     "allowInsecure": true
+    },
+    "wsSettings": {
+     "path": "/api/v2/events",
+     "headers": {
+      "Host": "smallyak.com"
+     }
+    }
+   },
+   "tag": "auto-node-9"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "cdn.dobrotogether.fun",
+      "port": 443,
+      "users": [
+       {
+        "id": "00000000-0000-0001-0000-000000000000",
+        "encryption": "none",
+        "flow": null
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "cdn.dobrotogether.fun",
+     "fingerprint": "chrome",
+     "allowInsecure": true,
+     "alpn": [
+      "http/1.1"
+     ]
+    },
+    "wsSettings": {
+     "path": "/session-ws",
+     "headers": {
+      "Host": "cdn.dobrotogether.fun"
+     }
+    }
+   },
+   "tag": "auto-node-10"
   },
   {
    "protocol": "freedom",
