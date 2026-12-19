@@ -271,3 +271,32 @@ def test_bootstrap_private_moves_snapshot(tmp_path):
     assert "file:snapshot.txt :: Свой снимок" in txt and "raw.githubusercontent" not in txt
     assert "https://a.example/x :: Внешний" in txt
     assert (tmp_path / "snapshot.txt").exists() and not (tmp_path / "own_list.txt").exists()
+
+
+# ---------------------------------------------------------------- сервисы и скорость
+def test_svc_check_interprets_statuses(c, monkeypatch):
+    answers = {"www.gstatic.com": 204, "api.telegram.org": 302, "api.openai.com": 403}
+    monkeypatch.setattr(c, "_https_status", lambda lp, host, path, timeout=5.0: answers[host])
+    assert c.svc_check(0) == {"google": True, "tg": True, "ai": False}   # 403 у OpenAI — регион не тот
+    monkeypatch.setattr(c, "_https_status", lambda lp, host, path, timeout=5.0: None)
+    assert c.svc_check(0) == {"google": None, "tg": None, "ai": None}    # нет ответа — «не знаем»
+    answers["api.openai.com"] = 401
+    monkeypatch.setattr(c, "_https_status", lambda lp, host, path, timeout=5.0: answers[host])
+    assert c.svc_check(0)["ai"] is True
+
+
+def test_speed_check_falls_back_to_next_source(c, monkeypatch):
+    calls = []
+
+    def once(lp, host, path):
+        calls.append(host)
+        return None if host == c.SPEED_SOURCES[0][0] else 12.3
+    monkeypatch.setattr(c, "_speed_once", once)
+    assert c.speed_check(0) == 12.3 and calls == [c.SPEED_SOURCES[0][0], c.SPEED_SOURCES[1][0]]
+
+
+def test_pick_score_rewards_services(c):
+    base = {"ping": 100, "streak": 1, "mbps": 10.0}
+    full = dict(base, svc={"google": True, "tg": True, "ai": True})
+    none = dict(base, svc={"google": False, "tg": False, "ai": False})
+    assert c.pick_score(full) > c.pick_score(none) + 20

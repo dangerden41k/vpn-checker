@@ -378,6 +378,8 @@ def pick_score(s):
     sc += 40 if ru is True else (-150 if ru is False else 0)
     sc += min(s.get("streak") or 0, 20) * 2
     sc += min(s.get("mbps") or 0, 50)
+    svc = s.get("svc") or {}
+    sc += 8 * (svc.get("google") is True) + 8 * (svc.get("tg") is True)         + 6 * (svc.get("ai") is True)
     sc -= (s.get("ping") or 500) / 20.0
     return sc
 
@@ -1799,25 +1801,20 @@ def exit_geo(local_port, deadline):
                     pass
 
 
-SPEED_HOST = "speed.cloudflare.com"
+# Несколько источников тестового файла (если один недоступен с выхода сервера,
+# пробуем следующий): Cloudflare и крупные хостинги с открытыми 100-МБ файлами.
+SPEED_SOURCES = [("speed.cloudflare.com", "/__down?bytes=600000"),
+                 ("ash-speed.hetzner.com", "/100MB.bin"),
+                 ("hkg.download.datapacket.com", "/100mb.bin")]
 SPEED_BYTES = 600_000
 
 
-def speed_check(local_port):
-    """Эффективная скорость скачивания через туннель, Мбит/с (или None).
-
-    Качаем ~600 КБ с speed.cloudflare.com и считаем со всеми накладными
-    (TLS, разгон) — то, что ощутит пользователь на обычной странице.
-    Не больше 7 секунд на сервер; сбой = None, сервер из-за этого не
-    отбраковывается.
-    """
+def _speed_once(local_port, host, path):
     s = ss = None
     try:
-        s = socks5_connect(local_port, SPEED_HOST, 443, timeout=8)
-        ss = ssl.create_default_context().wrap_socket(
-            s, server_hostname=SPEED_HOST)
-        ss.sendall((f"GET /__down?bytes={SPEED_BYTES} HTTP/1.1\r\n"
-                    f"Host: {SPEED_HOST}\r\nUser-Agent: {UA}\r\n"
+        s = socks5_connect(local_port, host, 443, timeout=8)
+        ss = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+        ss.sendall((f"GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {UA}\r\n"
                     "Accept-Encoding: identity\r\nConnection: close\r\n\r\n"
                     ).encode())
         t_req = time.time()
@@ -1855,6 +1852,79 @@ def speed_check(local_port):
                     x.close()
                 except Exception:
                     pass
+
+
+def speed_check(local_port):
+    """Эффективная скорость скачивания через туннель, Мбит/с (или None).
+
+    Качаем ~600 КБ и считаем со всеми накладными (TLS, разгон) — то, что
+    ощутит пользователь на обычной странице. Источники пробуем по очереди:
+    если с выхода сервера недоступен один (бывает у Cloudflare), берём
+    следующий. Не больше ~7 секунд на источник; сбой = None, сервер из-за
+    этого не отбраковывается.
+    """
+    for host, path in SPEED_SOURCES:
+        v = _speed_once(local_port, host, path)
+        if v is not None:
+            return v
+    return None
+
+
+# Доступ к сервисам через туннель: сервер, который открывает только Cloudflare,
+# но не Google/Telegram/ИИ, подходит не «всем». Любой сбой = None (не знаем).
+SVC_TESTS = {
+    "google": ("www.gstatic.com", "/generate_204", lambda st: st == 204),
+    "tg": ("api.telegram.org", "/", lambda st: st < 500),
+    # 401 — регион поддерживается (нужен ключ), 403 — «страна не поддерживается»
+    "ai": ("api.openai.com", "/v1/models", lambda st: st == 401),
+}
+
+
+def _https_status(local_port, host, path, timeout=5.0):
+    s = ss = None
+    try:
+        s = socks5_connect(local_port, host, 443, timeout=timeout)
+        ss = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+        ss.sendall((f"GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {UA}\r\n"
+                    "Accept: */*\r\nConnection: close\r\n\r\n").encode())
+        ss.settimeout(timeout)
+        head = b""
+        while b"\r\n" not in head and len(head) < 4096:
+            chunk = ss.recv(1024)
+            if not chunk:
+                break
+            head += chunk
+        m = re.match(rb"HTTP/\d(?:\.\d)? (\d{3})", head)
+        return int(m.group(1)) if m else None
+    except Exception:
+        return None
+    finally:
+        for x in (ss, s):
+            if x:
+                try:
+                    x.close()
+                except Exception:
+                    pass
+
+
+def svc_check(local_port):
+    """Что открывается через туннель: {"google": bool|None, "tg": ..., "ai": ...}.
+
+    Три проверки идут параллельно (не дольше ~5 с в сумме). True — получен
+    ожидаемый ответ, False — получен другой (например, 403 у OpenAI из
+    неподдерживаемой страны), None — ответа нет (таймаут/сбой): не знаем.
+    """
+    out = {}
+
+    def one(name):
+        host, path, ok = SVC_TESTS[name]
+        st = _https_status(local_port, host, path)
+        return name, (None if st is None else bool(ok(st)))
+
+    with ThreadPoolExecutor(len(SVC_TESTS)) as ex:
+        for name, v in ex.map(one, list(SVC_TESTS)):
+            out[name] = v
+    return out
 
 
 # ----------------------------------------------------------------------------- этап 2: реальный тест
@@ -1932,6 +2002,8 @@ def deep_test(srv, binary, engine, pool, budget, debug, dbg_counter):
                 srv["exit"] = exit_geo(local_port, deadline)
                 # скорость: сколько реально тянет туннель (Мбит/с)
                 srv["mbps"] = speed_check(local_port)
+                # доступ к Google / Telegram / ИИ через этот сервер
+                srv["svc"] = svc_check(local_port)
     except Exception:
         ok = False
     finally:
@@ -2272,6 +2344,8 @@ def write_sources_report(path, ctx):
                   "гарантия для мобильных сетей. Результаты копятся между "
                   "прогонами." + (f" Последняя ошибка API: `{ru['err']}`."
                                   if ru.get("err") else ""), ""]
+    if ctx.get("svc_line"):
+        lines += [ctx["svc_line"], ""]
     yt = ctx.get("yt_rows")
     if yt:
         lines += ["## YouTube: что показала проверка", "",
@@ -2884,6 +2958,13 @@ def main():
     yt_rows = [f"| {n} | {r['clean']} | {r['geo']} | {r['ads']} | {r['fail']} | {r['none']} |"
                for n, r in sorted(yt_tab.items(), key=lambda kv: -sum(kv[1].values()))[:14]]
     yt_gl = ", ".join(f"{k} {v}" for k, v in gl_cnt.most_common(10)) or "не определён ни у одного"
+    tested = [s for s in alive if s.get("svc")]
+    svc_line = ""
+    if tested:
+        cnt = lambda k: sum(1 for s in tested if s["svc"].get(k) is True)
+        svc_line = (f"**Доступ через туннель** (проверено {len(tested)} серверов): "
+                    f"Google {cnt('google')}, Telegram {cnt('tg')}, "
+                    f"ИИ (OpenAI) {cnt('ai')}.")
     try:
         write_sources_report(
             os.path.join(args.out_dir, "sources_report.md"),
@@ -2894,7 +2975,7 @@ def main():
              "bad_samples": bad_samples, "drop_port_by": drop_port_by,
              "drop_deep_by": drop_deep_by, "ru": ru_stats, "ru_by": ru_by,
              "yt_rows": yt_rows, "yt_gl": yt_gl,
-             "ru_host_by": ru_host_by, "resc_by": resc_by})
+             "ru_host_by": ru_host_by, "resc_by": resc_by, "svc_line": svc_line})
     except Exception as e:
         log(f"[!] sources_report.md не записан: {type(e).__name__}: {e}")
 
