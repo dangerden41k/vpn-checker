@@ -63,7 +63,7 @@
   "loglevel": "warning"
  },
  "meta": {
-  "serverDescription": "♻️ Обновлено 20.12 05:26 МСК"
+  "serverDescription": "♻️ Обновлено 20.12 11:55 МСК"
  },
  "outbounds": [
   {
@@ -173,6 +173,42 @@
     }
    },
    "tag": "auto-node-3"
+  },
+  {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "r7.pythonmakemigreat.wiki",
+      "port": 8443,
+      "users": [
+       {
+        "id": "f8d52ece-fad4-478d-875d-df6eed3befa7",
+        "encryption": "none",
+        "flow": null
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "cdn.study.golangwikito.cfd",
+     "fingerprint": "chrome",
+     "publicKey": "QrNs0ew7snHqLfpVXS9RAhlRzgAzzGZK9fXmDcx9xHI",
+     "shortId": "40a4b9403abe554c",
+     "show": false,
+     "spiderX": "/"
+    },
+    "xhttpSettings": {
+     "path": "/",
+     "host": "cdn.study.golangwikito.cfd",
+     "mode": "packet-up"
+    }
+   },
+   "tag": "auto-node-4"
   },
   {
    "protocol": "freedom",
