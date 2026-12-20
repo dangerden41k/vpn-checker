@@ -8,3 +8,10 @@ dropped.txt
 report.txt
 sources_report.md
 stats_report.md
+agent_targets.txt
+ru_agent.json
+publish_blocked.txt
+sources_disable.txt
+agent/token.txt
+agent/bin/
+agent/agent.log

@@ -300,3 +300,53 @@ def test_pick_score_rewards_services(c):
     full = dict(base, svc={"google": True, "tg": True, "ai": True})
     none = dict(base, svc={"google": False, "tg": False, "ai": False})
     assert c.pick_score(full) > c.pick_score(none) + 20
+
+
+# ---------------------------------------------------------------- метки источников, агент, защита
+def test_source_flags(c):
+    assert c.source_flags("Универсалка (zieng2)", "https://raw.githubusercontent.com/zieng2/wl/main/x.txt")[1] is True
+    assert c.source_flags("Пиздюк (wl)", "https://h/x")[1] is True
+    assert c.source_flags("Mixer", "https://raw.githubusercontent.com/a/b/main/mix.txt")[1] is False
+    nm, wl, trial = c.source_flags("Новый [trial]", "https://h/x")
+    assert (nm, wl, trial) == ("Новый", False, True)
+
+
+def test_classify_white_by_source(c):
+    srv = {"host": "1.2.3.4", "proto": "vless", "wl_src": True}
+    assert c.classify(srv) == "white"
+    assert c.classify({"host": "1.2.3.4", "proto": "vless"}) == "black"
+
+
+def test_near_countries_bonus(c):
+    a = {"name": "🇪🇪 Эстония — Таллин", "ping": 100, "streak": 1, "mbps": 10.0}
+    b = {"name": "🇺🇸 США — Нью-Йорк", "ping": 100, "streak": 1, "mbps": 10.0}
+    assert c.pick_score(a) > c.pick_score(b)
+
+
+def test_ru_agent_load_apply_rescue(c, tmp_path):
+    now = 1_800_000_000
+    f = tmp_path / "ru_agent.json"
+    f.write_text(json.dumps({"t": now - 3600, "ok": {"a:1": 80}, "bad": ["b:2"]}), encoding="utf-8")
+    ag = c.load_ru_agent(str(f), now=now)
+    assert ag and ag["ok"] == {"a:1": 80}
+    assert c.load_ru_agent(str(f), now=now + 3 * 86400) is None            # устарел
+    assert c.load_ru_agent(str(tmp_path / "нет.json")) is None
+    S = [{"host": "a", "port": 1, "alive": False}, {"host": "b", "port": 2, "alive": True},
+         {"host": "x", "port": 9, "alive": False}]
+    assert c.apply_ru_agent(S, ag) == (1, 1)
+    assert c.rescue_verified(S) == 1 and S[0]["alive"] and S[0]["ru_verified"]
+    assert not S[2]["alive"]                                               # неизвестный — не трогаем
+    assert c.pick_score(dict(S[1])) < c.pick_score({"ping": 100, "streak": 1})   # «не работает из РФ» — вниз
+
+
+def test_rescue_skips_agent_bad(c):
+    pool = [{"host": "h", "alive": False, "ru_hosted": True, "port_ok": True, "ru_real": False}]
+    assert c.rescue_ru_hosted(pool, RANGES) == 0
+
+
+def test_agent_targets_prioritize_ru_hosted(c):
+    S = [{"host": f"h{i}", "port": 1, "uri": f"vless://u{i}@h{i}:1", "ping": 10, "streak": 5} for i in range(5)]
+    S.append({"host": "ru", "port": 1, "uri": "vless://ru@ru:1", "ru_hosted": True})
+    S.append({"host": "tr", "port": 1, "uri": "vless://t@tr:1", "trial": True})
+    out = c.build_agent_targets(S, limit=3)
+    assert out[0] == "vless://ru@ru:1" and len(out) == 3 and not any("tr:1" in u for u in out)

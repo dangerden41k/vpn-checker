@@ -130,6 +130,8 @@ jobs:
             cp /tmp/priv/sources.txt sources.txt
             if [ -f /tmp/priv/snapshot.txt ]; then cp /tmp/priv/snapshot.txt snapshot.txt; else : > snapshot.txt; fi
             cp /tmp/priv/state.json state.json 2>/dev/null || rm -f state.json
+            # результат агента с ПК (проверка туннеля из российской сети)
+            cp /tmp/priv/ru_agent.json ru_agent.json 2>/dev/null || true
             echo "[i] источники и состояние: из приватного хранилища"
           else
             git fetch -q origin data-cache 2>/dev/null || true
@@ -170,6 +172,11 @@ jobs:
       - name: Коммит результатов (только публичные файлы)
         if: github.event_name != 'schedule' || steps.fresh.outputs.remaining == '0'
         run: |
+          # защита публикации: провал проверки не должен затереть хорошую подписку
+          if [ -f publish_blocked.txt ]; then
+            echo "::warning::публикация пропущена защитой: $(cat publish_blocked.txt)"
+            exit 0
+          fi
           git config user.name "dangervpn-bot"
           git config user.email "dangervpn-bot@users.noreply.github.com"
           git add sub white black sub_auto white_auto black_auto sub_plain.txt sub_base64.txt white_plain.txt white_base64.txt black_plain.txt black_base64.txt all_plain.txt all_base64.txt README.md ip_cache.json
@@ -205,7 +212,7 @@ jobs:
           if [ "$MODE" = "private" ]; then
             git -C /tmp/priv fetch -q --depth 1 origin main 2>/dev/null && git -C /tmp/priv reset -q --hard FETCH_HEAD || true
             cp state.json /tmp/priv/state.json
-            for f in sources_report.md dropped.txt stats_report.md; do
+            for f in sources_report.md dropped.txt stats_report.md agent_targets.txt; do
               [ -f "$f" ] && cp "$f" "/tmp/priv/$f"
             done
             # мёртвые 5+ прогонов подряд источники — в комментарии

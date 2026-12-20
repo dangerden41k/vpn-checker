@@ -358,11 +358,88 @@ def rescue_ru_hosted(servers, ranges, limit=None):
     limit. Возвращает число спасённых.
     """
     limit = RESCUE_MAX if limit is None else limit
-    cand = [s for s in servers if not s["alive"] and s.get("ru_hosted")]
+    cand = [s for s in servers if not s["alive"] and s.get("ru_hosted")
+            and not s.get("trial") and s.get("ru_real") is not False]
     cand.sort(key=lambda s: (not s.get("port_ok"), s["host"]))
     for s in cand[:limit]:
         s["alive"], s["rescued"] = True, True
     return min(len(cand), limit)
+
+
+# Эвристика: из России ближние страны обычно дают меньше задержки и реже
+# режутся. Не истина, а поправка к оценке; правится здесь.
+NEAR_BONUS = {"Эстония": 12, "Финляндия": 12, "Латвия": 10, "Литва": 8,
+              "Польша": 6, "Германия": 5, "Нидерланды": 4, "Швеция": 4,
+              "Казахстан": 6, "Армения": 4, "Грузия": 4, "Турция": 3}
+RU_AGENT_MAX_AGE = 48 * 3600   # результат агента с ПК старше двух суток не берём
+
+
+def country_of(s):
+    ex = s.get("exit") or {}
+    if ex.get("c"):
+        return ex["c"]
+    m = re.match(r"^\S+\s+(.+?)\s+—", s.get("name") or "")
+    return m.group(1) if m else ""
+
+
+def load_ru_agent(path, now=None):
+    """Результат агента, который гоняет туннель-тест из российской сети.
+
+    Файл ru_agent.json: {"t": время, "ok": {"host:port": мс}, "bad": [...]}.
+    Устаревший (>48 ч) или битый файл игнорируется — вернём None.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        now = time.time() if now is None else now
+        if now - float(d.get("t", 0)) > RU_AGENT_MAX_AGE:
+            return None
+        return {"ok": dict(d.get("ok") or {}), "bad": set(d.get("bad") or []),
+                "t": float(d["t"])}
+    except Exception:
+        return None
+
+
+def apply_ru_agent(servers, ag):
+    """s["ru_real"] = True/False по результату агента. Возвращает (ok, bad)."""
+    n_ok = n_bad = 0
+    for s in servers:
+        k = f"{s['host']}:{s['port']}"
+        if k in ag["ok"]:
+            s["ru_real"], s["ru_ms"] = True, ag["ok"][k]
+            n_ok += 1
+        elif k in ag["bad"]:
+            s["ru_real"] = False
+            n_bad += 1
+    return n_ok, n_bad
+
+
+def rescue_verified(servers, limit=150):
+    """Серверы, не прошедшие проверку из-за рубежа, но прошедшие из России
+    (агент): они ровно то, что нужно. Возвращаем в подписку, как проверенные."""
+    cand = [s for s in servers if not s["alive"] and s.get("ru_real") is True
+            and not s.get("trial")]
+    cand.sort(key=lambda s: s.get("ru_ms") or 10 ** 9)
+    for s in cand[:limit]:
+        s["alive"], s["rescued"], s["ru_verified"] = True, True, True
+    return min(len(cand), limit)
+
+
+def build_agent_targets(servers, limit=400):
+    """Ссылки для агента (проверка из РФ): сперва серверы на российских
+    адресах, затем лучшие по оценке; дубли по host:port убраны."""
+    pool = [s for s in servers if not s.get("trial") and s.get("uri")]
+    pool.sort(key=lambda s: (not s.get("ru_hosted"), -pick_score(s)))
+    out, seen = [], set()
+    for s in pool:
+        k = (s["host"], s["port"])
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(s["uri"])
+        if len(out) >= limit:
+            break
+    return out
 
 
 def pick_score(s):
@@ -376,6 +453,10 @@ def pick_score(s):
     sc = 0.0
     ru = s.get("ru")
     sc += 40 if ru is True else (-150 if ru is False else 0)
+    # настоящая проверка туннеля из российской сети (агент) весит больше всего
+    rr = s.get("ru_real")
+    sc += 80 if rr is True else (-200 if rr is False else 0)
+    sc += NEAR_BONUS.get(country_of(s), 0)
     sc += min(s.get("streak") or 0, 20) * 2
     sc += min(s.get("mbps") or 0, 50)
     svc = s.get("svc") or {}
@@ -384,6 +465,7 @@ def pick_score(s):
     return sc
 
 
+TRIAL_MAX_LINKS = 300   # сколько ссылок берём у пробного источника
 RU_NETS_URL = ("https://raw.githubusercontent.com/ipverse/rir-ip/master/"
                "country/ru/ipv4-aggregated.txt")
 RESCUE_MAX = 60       # сколько «российских» серверов спасаем от отбраковки
@@ -608,8 +690,26 @@ def domain_root(host):
     return host
 
 
+def source_flags(name, url):
+    """Метки источника -> (имя без меток, белый?, пробный?).
+
+    «Белый» (wl) — источник собирает серверы под режим белых списков: по
+    метке wl в имени или по пути /wl в адресе. «[trial]» — пробный источник:
+    его серверы проверяются и попадают в отчёт, но в подписки не
+    публикуются, пока человек не снимет метку.
+    """
+    nm = name or ""
+    trial = "[trial]" in nm
+    clean = nm.replace("[trial]", "").strip() or None
+    white = bool(re.search(r"(?i)\bwl\b|белы|white", clean or "")) or \
+        bool(re.search(r"/wl(?:[/.\-_]|$)", url or ""))
+    return clean, white, trial
+
+
 def classify(srv):
     """'white' | 'black' — категория сервера (см. комментарий выше)."""
+    if srv.get("wl_src"):
+        return "white"          # источник сам собирает серверы под белые списки
     host = srv["host"]
     if host and not HOST_IP_RE.match(host):
         root = domain_root(host) or ""
@@ -2314,7 +2414,12 @@ def write_sources_report(path, ctx):
         dp = ctx["drop_port_by"].get(i, 0)
         dd = ctx["drop_deep_by"].get(i, 0)
         nm = names[i] or f"источник #{i + 1}"
-        if dl == 0:
+        trial = (ctx.get("src_trial") or [False] * n)[i]
+        if trial:
+            status = "🧪 пробный (не публикуется)"
+            if alive_n >= 30 and uniq and alive_n / uniq >= 0.4:
+                status += " ⭐ можно в основные: убрать [trial]"
+        elif dl == 0:
             status = "⚠️ не скачался"
         elif uniq and alive_n / uniq < 0.05:
             status = "🪦 почти всё мёртвое"
@@ -2482,15 +2587,18 @@ def main():
     # --- источники ---
     # формат строки: URL или URL :: Имя (имя попадает только во внутренний
     # отчёт stats_report.md, сам URL нигде не печатается — репо публичный)
-    sources, src_names = [], []
+    sources, src_names, src_white, src_trial = [], [], [], []
     with open(args.sources, encoding="utf-8") as f:
         for ln in f:
             ln = ln.strip()
             if not ln or ln.startswith("#"):
                 continue
             url, _, name = ln.partition(" :: ")
+            nm, wl, trial = source_flags(name.strip(), url.strip())
             sources.append(url.strip())
-            src_names.append(name.strip() or None)
+            src_names.append(nm)
+            src_white.append(wl)
+            src_trial.append(trial)
     log(f"[i] Источников в списке: {len(sources)}")
 
     def src_label(i):
@@ -2512,6 +2620,8 @@ def main():
         else:
             lines = fetch_lines(url, src_no=i + 1)
             kind = "источник"
+        if src_trial[i]:
+            lines = lines[:TRIAL_MAX_LINKS]   # пробному источнику — не больше
         src_counts.append(len(lines))
         if lines:
             src_ok += 1
@@ -2546,6 +2656,8 @@ def main():
             continue
         seen.add(k)
         srv["src"] = src
+        srv["wl_src"] = src_white[src]
+        srv["trial"] = src_trial[src]
         servers.append(srv)
     log(f"[i] Уникальных серверов: {len(servers)}"
         + (f" (нераспознано: {bad})" if bad else ""))
@@ -2611,6 +2723,19 @@ def main():
         for s in deep_list:
             s["alive"] = True
 
+    # --- проверка из России (агент на ПК): настоящая, если свежая ---
+    agent_stats = None
+    ag = load_ru_agent(os.path.join(args.out_dir, "ru_agent.json"))
+    if ag:
+        n_ok, n_bad = apply_ru_agent(servers, ag)
+        v = rescue_verified(servers) if args.deep else 0
+        agent_stats = {"ok": n_ok, "bad": n_bad, "verified": v,
+                       "age_h": round((time.time() - ag["t"]) / 3600, 1)}
+        log(f"[i] Агент (проверка из РФ, {agent_stats['age_h']} ч назад): "
+            f"работает {n_ok}, не работает {n_bad}, возвращено в подписку {v}")
+    else:
+        log("[i] Агент проверки из РФ: свежих данных нет — работаю без них")
+
     # --- серверы в России: не отбрасывать за то, что из-за рубежа не видны ---
     ru_ranges = load_ru_ranges()
     rescued = 0
@@ -2626,7 +2751,7 @@ def main():
                 f"{type(e).__name__}: {e}")
 
     # --- итоги ---
-    alive = [s for s in servers if s["alive"]]
+    alive = [s for s in servers if s["alive"] and not s.get("trial")]
     log(f"[i] Итог в подписке: {len(alive)} серверов "
         f"(реальный тест: {deep_ok}, только порт: {len(port_only)}, "
         f"спасено в РФ: {rescued})")
@@ -2639,7 +2764,9 @@ def main():
             ru_cache_prev = json.load(f).get("ru") or {}
     except Exception:
         ru_cache_prev = {}
-    if os.environ.get("RU_PROBE", "1") != "0" and alive:
+    # check-host даёт мало пользы (96% «видны», а у пользователя работает
+    # единицы) и часто режется 429: оставлен как опция, RU_PROBE=1 включает
+    if os.environ.get("RU_PROBE", "0") == "1" and alive:
         try:
             ru_stats = ru_probe(alive, cache=ru_cache_prev)
         except Exception as e:
@@ -2653,6 +2780,7 @@ def main():
             prev_state = json.load(f)
     except Exception:
         prev_state = {}
+    prev_final = int(prev_state.get("final", 0) or 0)
     hist_prev = prev_state.get("hist") or {}
     new_hist, alive_keys = {}, set()
     for s in alive:
@@ -2677,7 +2805,8 @@ def main():
                 continue
             dl = src_counts[i] if i < len(src_counts) else 0
             uniq, al = tot_by.get(i, 0), alive_by.get(i, 0)
-            dead = dl == 0 or (uniq >= 15 and al / uniq < 0.10)
+            dead = dl == 0 or (uniq >= 15 and al / uniq < 0.10) \
+                or (src_trial[i] and uniq < 5)
             src_new[nm] = int(src_prev.get(nm, 0)) + 1 if dead else 0
             # локальные файлы (личные снимки) сами не отключаем
             if src_new[nm] >= SRC_DEAD_RUNS and not sources[i].startswith("file:"):
@@ -2823,6 +2952,7 @@ def main():
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump({"hosts": sorted(cur_hosts),
                    "hist": new_hist, "src": src_new,
+                   "final": len(alive),
                    "ru": (ru_stats or {}).get("cache", ru_cache_prev),
                    "t": time.strftime("%Y-%m-%d %H:%M", time.gmtime())}, f)
     log(f"[i] Динамика: умерло {len(died)}, новых {len(fresh)} "
@@ -2850,14 +2980,45 @@ def main():
     # основные подписки — лучшие BEST_N (иначе тысячи строк, 700+ КБ JSON и
     # «Нидерланды — Амстердам 82»); все рабочие — отдельным списком all_*
     featured = select_best(alive)
-    f_ids = {id(x) for x in featured}
-    f_white = [x for x in white if id(x) in f_ids]
-    f_black = [x for x in black if id(x) in f_ids]
-    log(f"[i] В основных подписках: {len(featured)} лучших из {len(alive)} "
-        f"рабочих (all_plain.txt / all_base64.txt — все)")
-    write_subs("sub", featured, "DangerVPN 🚀")
-    write_subs("white", f_white, "DangerVPN БС 🤍")
-    write_subs("black", f_black, "DangerVPN ЧС 🖤")
+    # защита публикации: при резком провале проверки не затираем хорошую
+    # подписку плохой — workflow видит publish_blocked.txt и не коммитит
+    blocked = None
+    if args.deep:
+        if prev_final >= 100 and len(alive) < prev_final * 0.5:
+            blocked = f"рабочих серверов {len(alive)} (прошлый раз {prev_final})"
+        elif len(featured) < 50:
+            blocked = f"в основной подписке только {len(featured)} серверов"
+    block_path = os.path.join(args.out_dir, "publish_blocked.txt")
+    if blocked:
+        with open(block_path, "w", encoding="utf-8") as f:
+            f.write(blocked + "\n")
+        log(f"[!] ПУБЛИКАЦИЯ ЗАБЛОКИРОВАНА защитой: {blocked}")
+    elif os.path.exists(block_path):
+        os.unlink(block_path)
+    try:
+        with open(os.path.join(args.out_dir, "agent_targets.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(build_agent_targets(servers)) + "\n")
+    except Exception as e:
+        log(f"[!] agent_targets.txt не записан: {type(e).__name__}: {e}")
+    # база для защиты: при блокировке прошлое значение не затираем
+    try:
+        with open(os.path.join(args.out_dir, "state.json"), encoding="utf-8") as f:
+            _st = json.load(f)
+        _st["final"] = prev_final if blocked else len(alive)
+        with open(os.path.join(args.out_dir, "state.json"), "w", encoding="utf-8") as f:
+            json.dump(_st, f)
+    except Exception:
+        pass
+    # Списки ссылок (plain/base64) — ВСЕ рабочие серверы: отбор «лучших» убрал
+    # у людей нужные серверы (в т.ч. из «Белого»). Ограничение по лучшим —
+    # только для JSON-профиля (авто-выбор на телефоне не потянет сотни нод).
+    f_white = select_best(white)
+    f_black = select_best(black)
+    log(f"[i] Списки: все рабочие серверы ({len(alive)}); в JSON-профиле — "
+        f"лучшие: основной {len(featured)}, белый {len(f_white)}, чёрный {len(f_black)}")
+    write_subs("sub", alive, "DangerVPN 🚀")
+    write_subs("white", white, "DangerVPN БС 🤍")
+    write_subs("black", black, "DangerVPN ЧС 🖤")
     write_subs("all", alive, "DangerVPN · все серверы")
 
     for fname, group, name in (
@@ -2927,6 +3088,7 @@ def main():
         "ru": ru_stats,
         "featured": len(featured),
         "ru_hosted": sum(1 for s in alive if s.get("ru_hosted")),
+        "agent": agent_stats,
         "rescued": rescued,
     }
     report_path = os.path.join(args.out_dir, args.report)
@@ -2975,7 +3137,8 @@ def main():
              "bad_samples": bad_samples, "drop_port_by": drop_port_by,
              "drop_deep_by": drop_deep_by, "ru": ru_stats, "ru_by": ru_by,
              "yt_rows": yt_rows, "yt_gl": yt_gl,
-             "ru_host_by": ru_host_by, "resc_by": resc_by, "svc_line": svc_line})
+             "ru_host_by": ru_host_by, "resc_by": resc_by, "svc_line": svc_line,
+             "src_trial": src_trial})
     except Exception as e:
         log(f"[!] sources_report.md не записан: {type(e).__name__}: {e}")
 
@@ -2995,11 +3158,13 @@ def main():
             "<!-- stats:start -->",
             "## 📊 Последний прогон",
             "",
-            f"- 🕒 {st['time']} МСК · в основной подписке **{st['featured']}** "
-            f"лучших из **{st['final']}** рабочих ({dyn})",
+            f"- 🕒 {st['time']} МСК · серверов в подписке **{st['final']}** "
+            f"({dyn}); в JSON-профиле (авто-выбор) — лучшие **{st['featured']}**",
             f"- 🤍 «Белый»: **{st['white']}** · 🖤 «ЧС»: **{st['black']}**",
             f"- ✨ YouTube без рекламы: **{st['yt_clean']}**",
-        ] + ([f"- 🇷🇺 Серверов на российских адресах: **{st['ru_hosted']}** "
+        ] + ([f"- 🇷🇺 Проверено с российской сети: **{st['agent']['ok'] + st['agent']['bad']}**, "
+              f"работает **{st['agent']['ok']}**"] if st.get("agent") else []) + \
+        ([f"- 🇷🇺 Серверов на российских адресах: **{st['ru_hosted']}** "
               f"(из них не проверено из-за рубежа: {st['rescued']})"]
              if st.get("ru_hosted") else []) + ([f"- 🇷🇺 Виден с российских узлов: **{st['ru']['ok']}** из "
               f"{st['ru']['probed']} проверенных"] if st.get("ru") else []) + [

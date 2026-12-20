@@ -1,0 +1,47 @@
+name: scout
+
+# Разведчик источников: раз в сутки ищет на GitHub новые публичные списки
+# серверов и добавляет подходящие в приватный sources.txt с меткой [trial]
+# (пробные проверяются, но не публикуются). Без секрета PRIVATE_PAT спит.
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PRIVATE_PAT: ${{ secrets.PRIVATE_PAT }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Разведка
+        run: |
+          if [ -z "$PRIVATE_PAT" ]; then echo "PRIVATE_PAT не задан — разведчик спит"; exit 0; fi
+          rm -rf /tmp/priv
+          git clone -q "https://x-access-token:${PRIVATE_PAT}@github.com/dangerden41k/vpn-checker-private.git" /tmp/priv 2>/dev/null \
+            || { echo "приватное хранилище недоступно — пропуск"; exit 0; }
+          [ -f /tmp/priv/sources.txt ] || { echo "в хранилище нет sources.txt — пропуск"; exit 0; }
+          curl -fsSL -o all_plain.txt https://raw.githubusercontent.com/dangerden41k/vpn-checker/main/all_plain.txt || : > all_plain.txt
+          python3 scripts/scout.py --known /tmp/priv/sources.txt --pool all_plain.txt --out /tmp/scout_new.txt --max-new 5 --max-trials 10
+          if [ -s /tmp/scout_new.txt ]; then
+            [ -n "$(tail -c1 /tmp/priv/sources.txt)" ] && echo >> /tmp/priv/sources.txt
+            cat /tmp/scout_new.txt >> /tmp/priv/sources.txt
+            cd /tmp/priv
+            git config user.name "dangervpn-bot"
+            git config user.email "dangervpn-bot@users.noreply.github.com"
+            git add sources.txt
+            git commit -q -m "scout: новые пробные источники ($(wc -l < /tmp/scout_new.txt))"
+            for i in 1 2 3; do
+              git push -q origin HEAD:main && break
+              git pull -q --rebase origin main || break
+            done
+          fi
