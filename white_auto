@@ -63,76 +63,9 @@
   "loglevel": "warning"
  },
  "meta": {
-  "serverDescription": "♻️ Обновлено 19.12 22:37 МСК"
+  "serverDescription": "♻️ Обновлено 20.12 05:26 МСК"
  },
  "outbounds": [
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "durov.sky-vault.top",
-      "port": 8443,
-      "users": [
-       {
-        "id": "c53ea5e9-ed8b-4990-805d-7f1d6451426c",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "durov.sky-vault.top",
-     "fingerprint": "chrome",
-     "publicKey": "fSVfR9NB-6J6smrZlavi0GWd8JfDh0aXuEkKbtuFzUI",
-     "shortId": "3cbc3d737fb9c4af",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
-   "tag": "auto-node-1"
-  },
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "r9.pythonmakemigreat.wiki",
-      "port": 8443,
-      "users": [
-       {
-        "id": "f8d52ece-fad4-478d-875d-df6eed3befa7",
-        "encryption": "none",
-        "flow": null
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "xhttp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "stream.study.golangwikito.cfd",
-     "fingerprint": "edge",
-     "publicKey": "QrNs0ew7snHqLfpVXS9RAhlRzgAzzGZK9fXmDcx9xHI",
-     "shortId": "",
-     "show": false,
-     "spiderX": "/"
-    },
-    "xhttpSettings": {
-     "path": "/",
-     "host": "r9.pythonmakemigreat.wiki",
-     "mode": "packet-up"
-    }
-   },
-   "tag": "auto-node-2"
-  },
   {
    "protocol": "vless",
    "settings": {
@@ -165,7 +98,7 @@
      }
     }
    },
-   "tag": "auto-node-3"
+   "tag": "auto-node-1"
   },
   {
    "protocol": "vless",
@@ -202,100 +135,44 @@
      }
     }
    },
-   "tag": "auto-node-4"
+   "tag": "auto-node-2"
   },
   {
    "protocol": "vless",
    "settings": {
     "vnext": [
      {
-      "address": "cdn577.birtix-vids.net",
-      "port": 21311,
+      "address": "slimelk.com",
+      "port": 443,
       "users": [
        {
-        "id": "9e9c14a0-3cee-46b3-ba32-35903521c336",
+        "id": "ecf8ecaa-2a11-43ac-93fb-8b02a11f4668",
         "encryption": "none",
-        "flow": "xtls-rprx-vision"
+        "flow": null
        }
       ]
      }
     ]
    },
    "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "passport.yandex.ru",
+    "network": "xhttp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "dearsail.com",
      "fingerprint": "firefox",
-     "publicKey": "HGCO5edh4RTOcNZD1vrW_rswVJY79J4umyV6Fa8h0yw",
-     "shortId": "bd989ea279a85b8f",
-     "show": false,
-     "spiderX": "/"
+     "allowInsecure": true,
+     "alpn": [
+      "http/1.1",
+      "h2"
+     ]
+    },
+    "xhttpSettings": {
+     "path": "/api/v1/upload",
+     "host": "dearsail.com",
+     "mode": "auto"
     }
    },
-   "tag": "auto-node-5"
-  },
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "cdn578.birtix-vids.net",
-      "port": 21312,
-      "users": [
-       {
-        "id": "9e9c14a0-3cee-46b3-ba32-35903521c336",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "passport.yandex.ru",
-     "fingerprint": "firefox",
-     "publicKey": "HGCO5edh4RTOcNZD1vrW_rswVJY79J4umyV6Fa8h0yw",
-     "shortId": "bd989ea279a85b8f",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
-   "tag": "auto-node-6"
-  },
-  {
-   "protocol": "vless",
-   "settings": {
-    "vnext": [
-     {
-      "address": "cdn579.birtix-vids.net",
-      "port": 12411,
-      "users": [
-       {
-        "id": "9e9c14a0-3cee-46b3-ba32-35903521c336",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
-       }
-      ]
-     }
-    ]
-   },
-   "streamSettings": {
-    "network": "tcp",
-    "security": "reality",
-    "realitySettings": {
-     "serverName": "passport.yandex.ru",
-     "fingerprint": "firefox",
-     "publicKey": "HGCO5edh4RTOcNZD1vrW_rswVJY79J4umyV6Fa8h0yw",
-     "shortId": "bd989ea279a85b8f",
-     "show": false,
-     "spiderX": "/"
-    }
-   },
-   "tag": "auto-node-7"
+   "tag": "auto-node-3"
   },
   {
    "protocol": "freedom",
